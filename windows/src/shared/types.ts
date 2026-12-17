@@ -149,6 +149,14 @@ export interface Preferences {
   showTrayIcon: boolean;
   /** The pill at the top of the screen. Off hides BOO until it is shown again from the tray or the hotkey. */
   showPill: boolean;
+  /** The now-playing player (panel tab and waves in the pill). On by default, as on the Mac. */
+  musicEnabled: boolean;
+  /** Also show browsers and other players, not only Spotify, Apple Music and Media Player. */
+  musicAllPlayers: boolean;
+  /** Turn on Windows Focus (Do Not Disturb) during focus sessions. */
+  focusDNDSync: boolean;
+  /** BOO turned Focus on and has not turned it off yet; undone after a crash. */
+  focusDNDOwned?: boolean;
   /** The one-time notice that says where BOO lives and how to hide it. */
   welcomed: boolean;
   showCompletedTasks: boolean;
@@ -205,7 +213,33 @@ export interface UsageSnapshot {
   statusMessage: string | null;
 }
 
-export type ProviderConnectState = 'unknown' | 'notInstalled' | 'signedOut' | 'connected';
+export type ProviderConnectState = 'unknown' | 'notInstalled' | 'signedOut' | 'connected' | 'waiting' | 'failed';
+/** One provider's sign-in: its state, and while Connect works, what it is waiting for. */
+export interface ProviderView { state: ProviderConnectState; detail: string }
+
+// ---- Music (Windows media sessions: Spotify, Apple Music and others) ----
+
+export interface MusicView {
+  active: boolean;
+  playing: boolean;
+  key: string | null;
+  source: string | null;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  /** Seconds at `positionAt` (epoch ms); while playing, the position moves on from there. */
+  position: number;
+  positionAt: number;
+  lastPlayingAt: number;
+}
+
+export type LyricsView =
+  | { kind: 'loading' }
+  | { kind: 'synced'; lines: { time: number; text: string }[] }
+  | { kind: 'plain'; text: string }
+  | { kind: 'none' }
+  | { kind: 'unavailable' };
 
 // ---- Meeting ----
 
@@ -262,7 +296,11 @@ export interface AppState {
   timer: TimerView;
   keepAwake: KeepAwakeView;
   usage: UsageSnapshot[];
-  providerStates: Record<UsageProviderID, ProviderConnectState>;
+  providers: Record<UsageProviderID, ProviderView>;
+  music: MusicView;
+  lyrics: LyricsView;
+  /** Windows Focus (Do Not Disturb) can be driven by this build. */
+  focusSupported: boolean;
   preferences: Preferences;
   expanded: boolean;
 }
@@ -313,9 +351,15 @@ export interface Actions {
   setKeepAwakeHours(hours: number): void;
   // usage
   connectProvider(id: UsageProviderID): void;
+  cancelConnect(id: UsageProviderID): void;
   disconnectProvider(id: UsageProviderID): void;
   refreshUsage(): void;
-  signInProvider(id: UsageProviderID): void;
+  openUsagePage(id: UsageProviderID): void;
+  // music
+  musicToggle(): void;
+  musicNext(): void;
+  musicPrevious(): void;
+  musicSeek(seconds: number): void;
   // prefs
   setPreference<K extends keyof Preferences>(key: K, value: Preferences[K]): void;
   // windows

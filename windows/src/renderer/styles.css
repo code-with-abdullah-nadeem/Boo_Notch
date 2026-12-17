@@ -254,6 +254,47 @@ input, textarea { font: inherit; color: inherit; }
 .ka-row { display: flex; align-items: center; gap: 16px; }
 .check-label { display: inline-flex; gap: 8px; align-items: center; font-size: var(--t-body); }
 
+/* music: the pill (artwork and live waves) */
+.pill-art { width: 18px; height: 18px; border-radius: 4px; object-fit: cover; flex: none; }
+.pill-wave-btn { width: 24px; height: 20px; display: grid; place-items: center; border-radius: 6px; color: var(--primary); flex: none; transition: background-color var(--fast) var(--ease); }
+.pill-wave-btn:hover { background: rgba(255, 255, 255, 0.1); }
+.waves { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+.waves i { width: 2px; height: 100%; border-radius: 1px; background: var(--success); transform-origin: bottom; transform: scaleY(0.3); }
+/* the one loop in the app, and only while a song actually plays */
+.waves.on i { animation: wave 900ms var(--ease) infinite alternate; }
+.waves.on i:nth-child(2) { animation-delay: -300ms; }
+.waves.on i:nth-child(3) { animation-delay: -600ms; }
+.waves.on i:nth-child(4) { animation-delay: -150ms; }
+@keyframes wave { from { transform: scaleY(0.3); } to { transform: scaleY(1); } }
+
+/* music: the open player and lyrics, on a dark paper card */
+.music-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; height: 100%; }
+.music-wrap.solo { grid-template-columns: minmax(0, 1fr); }
+.card.music { background: #2a2433; color: var(--primary); justify-content: center; gap: 12px; padding: 16px; }
+.card.music .ink2 { color: var(--secondary); }
+.empty-music { height: 100%; align-items: center; text-align: center; color: var(--secondary); }
+.empty-music b { color: var(--primary); font-weight: 500; font-size: var(--t-title); }
+.music-top { display: flex; gap: 16px; align-items: center; }
+.music-art { width: 96px; height: 96px; border-radius: 10px; object-fit: cover; flex: none; background: rgba(255, 255, 255, 0.06); display: grid; place-items: center; color: var(--secondary); }
+.music-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.music-title { font-size: var(--t-lead); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-artist { color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-bar { height: 16px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
+.music-bar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.music-track { flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.music-track i { display: block; height: 100%; background: var(--primary); transform-origin: left; }
+.music-times { display: flex; justify-content: space-between; margin-top: -8px; }
+.music-controls { display: flex; justify-content: center; align-items: center; gap: 16px; }
+.round.dark { background: rgba(255, 255, 255, 0.1); color: var(--primary); }
+.round.dark.big { width: 40px; height: 40px; background: var(--primary); color: var(--ink); }
+.card.lyrics { background: #1f1a26; color: var(--primary); }
+.card.lyrics .ink2 { color: var(--secondary); }
+.lyrics-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; mask-image: linear-gradient(transparent, #000 12px, #000 calc(100% - 24px), transparent); padding: 16px 0 32px; }
+.lyrics-plain { white-space: pre-wrap; margin: 0; color: var(--secondary); line-height: 1.6; }
+.lyric { margin: 0 0 8px; font-size: var(--t-title); line-height: 1.4; color: rgba(245, 242, 237, 0.4); transition: color var(--fast) var(--ease); }
+.lyric.past { color: rgba(245, 242, 237, 0.25); }
+.lyric.now { color: var(--primary); font-weight: 500; }
+
 /* buddy pass overlay */
 .overlay { position: absolute; inset: 0 4px 4px; background: rgba(0, 0, 0, 0.45); display: grid; place-items: center; border-radius: 0 0 var(--panel-r) var(--panel-r); animation: fade var(--enter) var(--ease); }
 .overlay-card { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 18px; padding: 16px; }

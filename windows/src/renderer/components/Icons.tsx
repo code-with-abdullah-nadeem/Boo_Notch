@@ -44,3 +44,6 @@ export const IconSparkles = (p: P) => <Svg {...p}><path d="M12 3l1.9 5.1L19 10l-
 export const IconInfo = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="9" /><path d="M12 16v-4M12 8h.01" /></Svg>;
 export const IconTimer = (p: P) => <Svg {...p}><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2 2M9 2h6" /></Svg>;
 export const IconList = (p: P) => <Svg {...p}><path d="M9 6h11M9 12h11M9 18h11" /><path d="m3 6 1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2" /></Svg>;
+export const IconMusic = (p: P) => <Svg {...p}><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></Svg>;
+export const IconSkipBack = (p: P) => <Svg {...p}><path d="M19 20 9 12l10-8z" fill="currentColor" stroke="none" /><path d="M5 19V5" /></Svg>;
+export const IconSkipForward = (p: P) => <Svg {...p}><path d="m5 4 10 8-10 8z" fill="currentColor" stroke="none" /><path d="M19 5v14" /></Svg>;

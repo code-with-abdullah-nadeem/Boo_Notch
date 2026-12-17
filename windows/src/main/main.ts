@@ -9,6 +9,7 @@ import type {
 import { DataStore, SecretStore } from './persistence';
 import { CalendarService } from './calendar';
 import { UsageService } from './usage';
+import { MusicService } from './music';
 import { KeepAwake } from './keepAwake';
 import { NotchWindow } from './notchWindow';
 import { BUILT_IN_CLIENT_ID, MicrosoftService } from './microsoft';
@@ -42,6 +43,7 @@ class BooApp {
   private engine!: FocusEngine;
   private calendar!: CalendarService;
   private usage!: UsageService;
+  private music!: MusicService;
   private keepAwake!: KeepAwake;
   private microsoft!: MicrosoftService;
   private meeting: MeetingUIState = { kind: 'none' };
@@ -65,7 +67,17 @@ class BooApp {
       this.tickMeeting();
       this.broadcast();
     });
-    this.usage = new UsageService(this.prefs, () => this.broadcast());
+    this.usage = new UsageService(
+      this.prefs,
+      (id, on) => { this.data.preferences[id === 'claude' ? 'showClaudeMeter' : id === 'codex' ? 'showCodexMeter' : 'showCursorMeter'] = on; this.store.save(); },
+      () => this.broadcast(),
+    );
+    this.music = new MusicService(
+      this.prefs,
+      (owned) => { this.data.preferences.focusDNDOwned = owned; this.store.flush(); },
+      () => { this.music.handleTimer(this.engine?.state ?? { kind: 'idle' }, (this.engine?.secondsRemaining ?? 0) / 60); this.broadcast(); },
+      (art) => { if (this.notch && !this.notch.win.isDestroyed()) this.notch.win.webContents.send('boo:art', art); },
+    );
     this.keepAwake = new KeepAwake(this.prefs, (v) => { this.data.preferences.lidRestore = v; this.store.flush(); }, () => this.broadcast());
     void this.keepAwake.init();
     this.microsoft = new MicrosoftService(
@@ -84,6 +96,7 @@ class BooApp {
       activeTaskID: () => T.activeTask(this.data.tasks)?.id ?? null,
       onChange: () => {
         if (this.engine.state.kind === 'runningFocus') this.keepAwake.handleFocusStarted();
+        this.music.handleTimer(this.engine.state, this.engine.secondsRemaining / 60);
         this.broadcast();
       },
       onFocusCompleted: () => {
@@ -116,6 +129,7 @@ class BooApp {
     if (!app.isPackaged && process.env.BOO_DEV_ICS && !this.calendar.feedURL('other')) void this.calendar.setFeed('other', process.env.BOO_DEV_ICS);
     else void this.calendar.refresh();
     this.usage.start();
+    this.music.sync();
     void this.microsoft.refresh();
     this.tickMeeting();
 
@@ -133,6 +147,8 @@ class BooApp {
           return;
         }
         void this.keepAwake.shutdown();
+        this.music.releaseFocus();
+        setTimeout(() => this.music.stop(), 300);
       }
     });
     app.on('window-all-closed', () => { /* stays in the tray */ });
@@ -206,7 +222,10 @@ class BooApp {
       timer: this.engine.view(),
       keepAwake: this.keepAwake.view(),
       usage: this.usage.visible(),
-      providerStates: this.usage.states,
+      providers: this.usage.providers,
+      music: this.music.view,
+      lyrics: this.music.lyrics,
+      focusSupported: this.music.focusSupported,
       preferences: this.prefs(),
       expanded: this.notch?.expanded ?? false,
     };
@@ -430,6 +449,8 @@ class BooApp {
     });
     ipcMain.handle('boo:get-state', () => this.snapshot());
     ipcMain.on('boo:pill-menu', () => this.pillMenu());
+    ipcMain.on('boo:hover-block', (_e, on: boolean) => this.notch.setHoverBlocked(!!on));
+    ipcMain.handle('boo:get-art', () => this.music.art);
     ipcMain.on('boo:collapsed-width', (_e, w: number) => { if (typeof w === 'number') this.notch.setCollapsedWidth(w); });
     // Links clicked inside the app open in the default browser, never in an Electron window.
     app.on('web-contents-created', (_e, wc) => {
@@ -506,10 +527,18 @@ class BooApp {
       startKeepAwake: (h) => this.keepAwake.start(h),
       stopKeepAwake: () => this.keepAwake.stop(),
       setKeepAwakeHours: (h) => { this.keepAwake.selectedHours = Math.max(0.25, Math.min(24, Number(h) || 4)); this.broadcast(); },
-      connectProvider: (id) => { this.setPref(id === 'claude' ? 'showClaudeMeter' : id === 'codex' ? 'showCodexMeter' : 'showCursorMeter', true); void this.usage.refreshAll(); },
-      disconnectProvider: (id) => { this.setPref(id === 'claude' ? 'showClaudeMeter' : id === 'codex' ? 'showCodexMeter' : 'showCursorMeter', false); void this.usage.refreshAll(); },
+      connectProvider: (id) => void this.usage.connect(id),
+      cancelConnect: (id) => this.usage.cancel(id),
+      disconnectProvider: (id) => this.usage.disconnect(id),
       refreshUsage: () => void this.usage.refreshAll(),
-      signInProvider: (id) => this.usage.signIn(id),
+      openUsagePage: (id) => {
+        const url = { claude: 'https://claude.ai/settings/usage', codex: 'https://chatgpt.com/codex/settings/usage', cursor: 'https://cursor.com/dashboard?tab=usage' }[id];
+        if (url) void shell.openExternal(url);
+      },
+      musicToggle: () => this.music.togglePlay(),
+      musicNext: () => this.music.next(),
+      musicPrevious: () => this.music.previous(),
+      musicSeek: (s) => this.music.seek(Number(s) || 0),
       setPreference: (key, value) => this.setPref(key, value),
       expand: (focus) => this.notch.expand(focus !== false),
       collapse: () => this.notch.collapse(),
@@ -591,6 +620,8 @@ class BooApp {
       case 'enabledReminderListIDs': case 'microsoftClientID': void this.microsoft.refresh(); break;
       case 'showMicrosoftCalendar': this.tickMeeting(); break;
       case 'showClaudeMeter': case 'showCodexMeter': case 'showCursorMeter': void this.usage.refreshAll(); break;
+      case 'musicAllPlayers': this.music.setSources(); break;
+      case 'musicEnabled': case 'focusDNDSync': this.music.sync(); if (key === 'focusDNDSync' && !value) this.music.releaseFocus(); break;
     }
     if (this.quitting) return;
     this.broadcast();

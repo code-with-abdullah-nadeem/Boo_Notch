@@ -15,6 +15,7 @@ It is a port of the macOS app in [`../BOO`](../BOO), built with Electron, TypeSc
 
 | Feature | Windows build |
 |---|---|
+| Do Not Disturb | Turns on Windows Focus during focus sessions, never turning off one you started. Windows gates this API (a Limited Access Feature), so it works only in builds that carry Microsoft's unlock token (`BOO_FOCUS_LAF_TOKEN`, `BOO_FOCUS_LAF_ATTESTATION`); otherwise the option says so. |
 | Collapsed pill / expanded panel | Top-centre pill on the main display, or on the display you are using. Right-click it (or use the tray) to **hide BOO**; the tray or the shortcut brings it back, and BOO never lets both the pill and the tray icon be off. Opens on hover, click, the tray icon, or Ctrl + Alt + B (rebindable). Closes when the pointer leaves, on Esc, or on a click elsewhere. |
 | Companion, moods, looks, outfits, holiday outfits | Same as Mac: 11 looks, 8 outfits, mood follows focus, meetings and feeding. |
 | Focus timer | Pomodoro with short/long breaks, auto-start options, pause on lock or sleep, focus on a task. |
@@ -24,13 +25,15 @@ It is a port of the macOS app in [`../BOO`](../BOO), built with Electron, TypeSc
 | Calendar and meetings | Your **Outlook / Microsoft 365 calendar** through the same Microsoft sign-in, plus iCal links for Google, iCloud or any other feed. Join button for Zoom, Meet, Teams and Webex. Windows notification before a meeting. Outlook's Windows time-zone names are understood. |
 | Insights | Last 7 days, streak, best hours. |
 | Buddy Pass | Same card. Save as PNG or copy to the clipboard. |
-| AI usage meters | **Claude Code** reads the sign-in Claude Code keeps in `%USERPROFILE%\.claude\.credentials.json`. **Codex** reads `%USERPROFILE%\.codex\sessions`. **Cursor** links to its dashboard. Meters are off by default. |
+| Music | What **Spotify** or **Apple Music** is playing, through Windows' own media controls (Media Player too; browsers and other players with a toggle). Waves in the pill, with play/pause right there; a Music tab with artwork, a progress bar you can drag, previous/next, and lyrics from LRCLIB that follow the song (LRCLIB only receives the song, artist, album and length). Off in Settings → General. |
+| AI usage meters | One **Connect** press per provider: BOO finds the sign-in, or installs and signs in with the provider's own tools in a visible PowerShell window, then picks it up by itself. **Claude Code**: its sign-in in `%USERPROFILE%\.claude\.credentials.json`; if it isn't installed, Anthropic's official `install.ps1`. **Codex**: live account usage, with the session logs as the fallback; installs with npm. **Cursor**: plan usage from the signed-in Cursor app. Meters are off until connected. |
 | Keep Awake | Prevents sleep for a set time, with the screen on or off. Point at the mug to fill it and click to choose how long. On a laptop, **Stay awake with the lid closed** sets "When I close the lid" to "Do nothing" while it runs and puts your setting back afterwards (also after a crash), the Windows version of the Mac's `pmset disablesleep`. |
 | Privacy | Local JSON in `%APPDATA%\BOO`. Calendar links encrypted with Windows DPAPI. Hidden from screen capture and sharing by default. Export or delete everything from Settings. |
 
 ### Differences from the Mac app
 
 - **Reminders and Calendar** come from your Microsoft account (Microsoft To Do and Outlook) instead of Apple's EventKit, which has no Windows version. iCal links still work for any calendar.
+- **No timer capsule beside a notch.** That Mac 1.0.1 feature is for MacBook hardware notches; the Windows pill already holds the timer.
 - **Sounds.** Windows has no "Pop" or "Glass" system sounds, so BOO synthesises similar ones.
 - **Opaque panel.** Windows shows anything behind a translucent window too clearly, so the panel is solid.
 

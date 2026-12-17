@@ -15,28 +15,56 @@ import { MugFigure } from '../components/Mug';
 import { burst } from '../components/burst';
 import { computeInsights, hourLabel } from '../../core/insights';
 import { isSameDay, startOfDay } from '../../core/store';
+import { currentLine } from '../../core/lyrics';
 import { PROVIDER_NAMES, resetLabel } from '../../core/usage';
 import '../styles.css';
 
 function App() {
   const state = useAppState();
+  // The panel remembers its tab (Mac 1.0.1): it survives collapsing until the tab's icon is clicked again.
+  const [view, setView] = useState<View>('cards');
+  const art = useArt();
   useEffect(() => window.boo.onSound(playSound), []);
   useEffect(() => {
     document.documentElement.classList.toggle('reduce-motion', !!state?.preferences.reduceMotion);
   }, [state?.preferences.reduceMotion]);
   if (!state) return null;
-  return state.expanded ? <Expanded state={state} /> : <Collapsed state={state} />;
+  const v = view === 'music' && !state.preferences.musicEnabled ? 'cards' : view;
+  return state.expanded ? <Expanded state={state} view={v} setView={setView} art={art} /> : <Collapsed state={state} art={art} />;
 }
+
+/** The current track's artwork, sent separately from the state so it crosses IPC once per song. */
+function useArt(): string | null {
+  const [art, setArt] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    window.boo.getArt().then((a) => { if (alive) setArt(a); });
+    const off = window.boo.onArt(setArt);
+    return () => { alive = false; off(); };
+  }, []);
+  return art;
+}
+
+/** The track's position now, moving on from the last report while it plays. */
+function usePosition(m: AppState['music']): number {
+  const now = useNow(m.playing ? 250 : 5000);
+  const p = m.playing ? m.position + (now - m.positionAt) / 1000 : m.position;
+  return Math.max(0, Math.min(m.duration || p, p));
+}
+
+const showsMusic = (s: AppState) => s.preferences.musicEnabled && s.music.active && (s.music.playing || Date.now() - s.music.lastPlayingAt < 60_000);
 
 // ---------------- collapsed pill ----------------
 
-function Collapsed({ state }: { state: AppState }) {
+function Collapsed({ state, art }: { state: AppState; art: string | null }) {
   const ref = useRef<HTMLDivElement>(null);
   const now = useNow(10_000);
   const p = state.preferences;
   const showsTimer = timerIsVisible(state.timer);
   const m = state.collapsedMeeting;
   const firstOpen = listedTasks(state.tasks, false)[0];
+  // An imminent meeting still wins; otherwise music shows while a song plays, and for a minute after pausing.
+  const music = !m && showsMusic(state);
   const timerColor = state.timer.state.kind === 'runningFocus' ? 'var(--success)' : state.timer.state.kind === 'idle' ? 'var(--accent)' : 'var(--warning)';
 
   // Report the pill's natural width so the window is never wider than what it shows.
@@ -55,6 +83,7 @@ function Collapsed({ state }: { state: AppState }) {
     <div className="pill-host">
       <div className={`pill mood-${state.companion.mood}`} ref={ref} onClick={() => void act.expand()} onContextMenu={(e) => { e.preventDefault(); window.boo.pillMenu(); }} title="Open BOO · right-click to hide">
         {showsTimer && !m && <i className="pill-progress" style={{ transform: `scaleX(${state.timer.elapsed / Math.max(1, state.timer.elapsed + state.timer.secondsRemaining)})` }} />}
+        {music ? <MusicPill state={state} art={art} /> : <>
         {(p.showCompanionCollapsed || !showsTimer) && (
           <CompanionFace lookID={state.companion.appearanceID} size={18} outfit={state.companion.outfit} mood={state.companion.mood} title={state.companion.mood.toUpperCase()} />
         )}
@@ -71,17 +100,40 @@ function Collapsed({ state }: { state: AppState }) {
             {firstOpen && <><span className="pill-dot">·</span><span className="pill-label dim">{firstOpen.title}</span></>}
           </>
         ) : null}
+        </>}
       </div>
     </div>
   );
 }
 
+/** Closed-pill music (Mac CollapsedMusicView): artwork on the left, live waves on the right. Hovering the waves
+ *  turns them into play/pause, and keeps the panel from opening while the pointer is on them. */
+function MusicPill({ state, art }: { state: AppState; art: string | null }) {
+  const [hover, setHover] = useState(false);
+  const m = state.music;
+  return (
+    <>
+      {art ? <img className="pill-art" src={art} alt="" /> : <I.IconMusic size={16} />}
+      <span className="pill-label">{m.title}</span>
+      <button className="pill-wave-btn" aria-label={m.playing ? 'Pause' : 'Play'} title={`${m.playing ? 'Pause' : 'Play'} · ${m.source ?? ''}`}
+        onMouseEnter={() => { setHover(true); window.boo.setHoverBlocked(true); }}
+        onMouseLeave={() => { setHover(false); window.boo.setHoverBlocked(false); }}
+        onClick={(e) => { e.stopPropagation(); void act.musicToggle(); }}>
+        {hover ? (m.playing ? <I.IconPause size={12} /> : <I.IconPlay size={12} />) : <Waves playing={m.playing} />}
+      </button>
+    </>
+  );
+}
+
+function Waves({ playing }: { playing: boolean }) {
+  return <span className={`waves ${playing ? 'on' : ''}`} aria-hidden="true"><i /><i /><i /><i /></span>;
+}
+
 // ---------------- expanded panel ----------------
 
-type View = 'cards' | 'insights' | 'keepAwake';
+type View = 'cards' | 'insights' | 'keepAwake' | 'music';
 
-function Expanded({ state }: { state: AppState }) {
-  const [view, setView] = useState<View>('cards');
+function Expanded({ state, view, setView, art }: { state: AppState; view: View; setView: (v: View | ((v: View) => View)) => void; art: string | null }) {
   const gaze = useGaze(!state.preferences.reduceMotion);
   const [buddy, setBuddy] = useState(false);
   const c = state.companion;
@@ -119,6 +171,9 @@ function Expanded({ state }: { state: AppState }) {
             <span className="mono dim">{buddyNumberLabel(c)}</span>
           </div>
           <span className="spacer" />
+          {state.preferences.musicEnabled && (
+            <HeaderButton title="Music" active={view === 'music' || (state.music.active && state.music.playing)} onClick={() => toggle('music')}><I.IconMusic /></HeaderButton>
+          )}
           <HeaderButton title="Insights" active={view === 'insights'} onClick={() => toggle('insights')}><I.IconChart /></HeaderButton>
           <HeaderButton title="Keep Awake" active={view === 'keepAwake' || state.keepAwake.isActive} onClick={() => toggle('keepAwake')}>
             <I.IconCup filled={state.keepAwake.isActive} />
@@ -131,7 +186,7 @@ function Expanded({ state }: { state: AppState }) {
           <HeaderButton title="Collapse (Esc)" onClick={() => void act.collapse()}><I.IconX /></HeaderButton>
         </header>
         <main className="panel-body">
-          {view === 'insights' ? <Insights state={state} /> : view === 'keepAwake' ? <KeepAwakeCard state={state} /> : (
+          {view === 'music' ? <MusicCard state={state} art={art} /> : view === 'insights' ? <Insights state={state} /> : view === 'keepAwake' ? <KeepAwakeCard state={state} /> : (
             <div className="grid">
               <TasksCard state={state} />
               <div className="stack">
@@ -512,6 +567,88 @@ function UsageStrip({ state }: { state: AppState }) {
 function barColor(p: number | null): string | undefined {
   if (p == null) return 'var(--secondary)';
   return p >= 95 ? 'var(--danger)' : p >= 80 ? 'var(--warning)' : undefined;
+}
+
+// ---------------- music ----------------
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+/** The open player (Mac MusicPlayerView): artwork, title, artist, progress and controls on the left, lyrics on the
+ *  right. When lyrics can't be fetched at all, that section disappears and the player takes the whole width. */
+function MusicCard({ state, art }: { state: AppState; art: string | null }) {
+  const m = state.music;
+  const pos = usePosition(m);
+  const [scrub, setScrub] = useState<number | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const showLyrics = m.active && state.lyrics.kind !== 'unavailable';
+
+  if (!m.active) {
+    return (
+      <div className="card music empty-music">
+        <I.IconMusic size={16} />
+        <b>Nothing playing</b>
+        <span className="ink2 small">Play something in Spotify or Apple Music</span>
+      </div>
+    );
+  }
+
+  const frac = (clientX: number) => {
+    const r = barRef.current!.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+  };
+  const shown = scrub ?? (m.duration ? pos / m.duration : 0);
+
+  return (
+    <div className={`music-wrap ${showLyrics ? '' : 'solo'}`}>
+      <div className="card music">
+        <div className="music-top">
+          {art ? <img className="music-art" src={art} alt="" /> : <div className="music-art blank"><I.IconMusic size={16} /></div>}
+          <div className="music-meta">
+            <span className="mono ink2 tiny">{m.source}</span>
+            <b className="music-title" title={m.title}>{m.title}</b>
+            <span className="music-artist" title={m.artist}>{m.artist}</span>
+          </div>
+        </div>
+        <div className="music-bar" ref={barRef} role="slider" aria-label="Song position" aria-valuemin={0} aria-valuemax={Math.round(m.duration)} aria-valuenow={Math.round(pos)} tabIndex={0}
+          onPointerDown={(e) => { if (!m.duration) return; e.currentTarget.setPointerCapture(e.pointerId); setScrub(frac(e.clientX)); }}
+          onPointerMove={(e) => { if (scrub !== null) setScrub(frac(e.clientX)); }}
+          onPointerUp={(e) => { if (scrub === null) return; void act.musicSeek(frac(e.clientX) * m.duration); setScrub(null); }}
+          onKeyDown={(e) => { if (e.key === 'ArrowRight') void act.musicSeek(pos + 5); if (e.key === 'ArrowLeft') void act.musicSeek(pos - 5); }}>
+          <span className="music-track"><i style={{ transform: `scaleX(${shown})` }} /></span>
+        </div>
+        <div className="music-times mono tiny ink2"><span>{clock(scrub !== null ? scrub * m.duration : pos)}</span><span>{m.duration ? clock(m.duration) : ''}</span></div>
+        <div className="music-controls">
+          <button className="round dark" aria-label="Previous" onClick={() => void act.musicPrevious()}><I.IconSkipBack size={12} /></button>
+          <button className="round dark big" aria-label={m.playing ? 'Pause' : 'Play'} onClick={() => void act.musicToggle()}>{m.playing ? <I.IconPause size={16} /> : <I.IconPlay size={16} />}</button>
+          <button className="round dark" aria-label="Next" onClick={() => void act.musicNext()}><I.IconSkipForward size={12} /></button>
+        </div>
+      </div>
+      {showLyrics && <Lyrics lyrics={state.lyrics} position={pos} />}
+    </div>
+  );
+}
+
+function Lyrics({ lyrics, position }: { lyrics: AppState['lyrics']; position: number }) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const idx = lyrics.kind === 'synced' ? currentLine(lyrics.lines, position) : -1;
+  // Keep the sung line a third of the way down, scrolling with the song.
+  useEffect(() => {
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-i="${idx}"]`);
+    if (el && listRef.current) listRef.current.scrollTo({ top: el.offsetTop - listRef.current.clientHeight / 3, behavior: 'smooth' });
+  }, [idx]);
+  return (
+    <div className="card lyrics">
+      <div className="card-head"><b>Lyrics</b></div>
+      <div className="lyrics-body" ref={listRef}>
+        {lyrics.kind === 'loading' && <span className="ink2">Looking for lyrics…</span>}
+        {lyrics.kind === 'none' && <span className="ink2">No lyrics for this song</span>}
+        {lyrics.kind === 'plain' && <p className="lyrics-plain">{lyrics.text}</p>}
+        {lyrics.kind === 'synced' && lyrics.lines.map((l, i) => (
+          <p key={i} data-i={i} className={`lyric ${i === idx ? 'now' : i < idx ? 'past' : ''}`}>{l.text || '·'}</p>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 // ---------------- insights ----------------

@@ -22,6 +22,14 @@ const api = {
   act: (name: ActionName, ...args: unknown[]) => ipcRenderer.invoke('boo:action', name, args),
   reportCollapsedWidth: (w: number) => ipcRenderer.send('boo:collapsed-width', w),
   pillMenu: () => ipcRenderer.send('boo:pill-menu'),
+  /** Keeps the pill from opening while the pointer is on its play/pause control. */
+  setHoverBlocked: (on: boolean) => ipcRenderer.send('boo:hover-block', on),
+  getArt: (): Promise<string | null> => ipcRenderer.invoke('boo:get-art'),
+  onArt: (cb: (data: string | null) => void) => {
+    const h = (_e: unknown, d: string | null) => cb(d);
+    ipcRenderer.on('boo:art', h);
+    return () => { ipcRenderer.removeListener('boo:art', h); };
+  },
 };
 
 contextBridge.exposeInMainWorld('boo', api);

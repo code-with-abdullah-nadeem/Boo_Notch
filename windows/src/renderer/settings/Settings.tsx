@@ -181,6 +181,10 @@ function General({ s }: { s: AppState }) {
         <Toggle s={s} k="hideFromScreenCapture" label="Hide BOO from screenshots and screen sharing" />
         <Toggle s={s} k="reduceMotion" label="Reduce motion" last />
       </Group>
+      <Group title="Music" footer="Shows what Spotify or Apple Music is playing, from Windows’ own media controls. Lyrics come from lrclib.net, which only receives the song, artist and album.">
+        <Toggle s={s} k="musicEnabled" label="Music player" description="A Music tab in the panel, and waves in the pill while a song plays." />
+        <Toggle s={s} k="musicAllPlayers" label="Also show browsers and other players" description="Off: Spotify, Apple Music and Media Player only, so a video in your browser is left alone." last />
+      </Group>
       <Group title="Sounds">
         <Toggle s={s} k="soundEffects" label="Sound effects" />
         <SoundRow s={s} k="taskDoneSound" label="Task done" />
@@ -245,6 +249,11 @@ function Focus({ s }: { s: AppState }) {
         <Toggle s={s} k="autoStartBreak" label="Auto-start break" />
         <Toggle s={s} k="autoStartNextFocus" label="Auto-start next focus" />
         <Toggle s={s} k="pauseOnLockSleep" label="Pause on lock / sleep" description="Focus does not resume on its own after you unlock." last />
+      </Group>
+      <Group title="Do Not Disturb" footer={s.focusSupported
+        ? 'BOO never turns off a Do Not Disturb you started yourself.'
+        : 'Windows lets only apps Microsoft has approved switch Focus on (a Limited Access Feature). This build is not approved yet, so Windows keeps your Do Not Disturb settings as they are.'}>
+        <Toggle s={s} k="focusDNDSync" label="Turn on Do Not Disturb during focus sessions" description={s.focusSupported ? 'Starts Windows Focus with the timer and ends it when the session ends.' : 'Not available in this build.'} last />
       </Group>
       <Group title="Meetings">
         <Num s={s} k="meetingLeadMinutes" label="Show join reminder before a meeting" min={1} max={30} units="min" />
@@ -429,35 +438,47 @@ function Companion({ s }: { s: AppState }) {
 }
 
 const PROVIDER_HELP: Record<UsageProviderID, string> = {
-  claude: 'Your 5-hour and weekly limits, through Claude Code’s own sign-in (claude auth login). Needs a Claude Pro or Max plan. BOO never sees your password.',
-  codex: 'Your limits, from the session logs Codex already writes to %USERPROFILE%\\.codex\\sessions. No network, no keys.',
-  cursor: 'Cursor does not share personal usage with other apps, so BOO links to your Cursor dashboard instead of showing a number.',
+  claude: 'Your 5-hour and weekly limits, through Claude Code’s own sign-in. Needs a Claude Pro or Max plan. If Claude Code isn’t installed, Connect installs it with Anthropic’s official installer and signs you in.',
+  codex: 'Your live limits from your ChatGPT account, with Codex’s session logs as the offline fallback. If Codex isn’t installed, Connect installs it with npm and signs you in.',
+  cursor: 'Plan usage for the account signed in to the Cursor app. Without the app, the cursor-agent sign-in still connects, but Cursor shares no numbers then.',
 };
 
+const STATE_TEXT: Record<string, string> = {
+  connected: 'Connected', signedOut: 'Installed, not signed in', notInstalled: 'Not installed', unknown: 'Checking…', waiting: 'Connecting…', failed: 'Not connected',
+};
+
+/** One Connect press per provider (Mac 1.0.1): BOO detects a sign-in, or installs and signs in for you, then carries on by itself. */
 function Providers({ s }: { s: AppState }) {
   return (
     <>
-      <Text type="body" color="secondary" display="block">Meters are off until you turn them on. BOO never invents a percentage: if a provider does not report one, the meter says so.</Text>
+      <Text type="body" color="secondary" display="block">Press Connect once: BOO finds your existing sign-in, or installs and signs in with the provider’s own tools in a PowerShell window, then picks it up by itself. BOO never sees a password and never invents a percentage.</Text>
       {(['claude', 'codex', 'cursor'] as UsageProviderID[]).map((id) => {
         const enabled = id === 'claude' ? s.preferences.showClaudeMeter : id === 'codex' ? s.preferences.showCodexMeter : s.preferences.showCursorMeter;
-        const st = s.providerStates[id];
+        const p = s.providers[id];
         const snap = s.usage.find((u) => u.provider === id);
+        const status = enabled && p.state === 'connected' ? `Connected${snap?.planLabel ? ` · ${snap.planLabel}` : ''}` : STATE_TEXT[p.state];
         return (
           <Group key={id} title={PROVIDER_NAMES[id]} footer={PROVIDER_HELP[id]}>
-            <Row label={st === 'connected' ? 'Found on this PC' : st === 'signedOut' ? 'Installed, not signed in' : st === 'notInstalled' ? 'Not installed' : 'Checking…'}
-              last={!(enabled && snap)}>
+            <Row label={status} description={p.detail || (p.state === 'failed' ? 'Press Connect to try again.' : undefined)} last={!(enabled && snap)}>
               <HStack gap={2}>
-                {id !== 'cursor' && st === 'signedOut' && <Button label="Sign in…" variant="ghost" size="sm" onClick={() => void act.signInProvider(id)} />}
-                {id === 'cursor' && <Button label="Open dashboard" variant="ghost" size="sm" onClick={() => void act.signInProvider(id)} />}
-                <Switch label={`${PROVIDER_NAMES[id]} meter`} isLabelHidden value={enabled}
-                  onChange={(on: boolean) => void (on ? act.connectProvider(id) : act.disconnectProvider(id))} />
+                {p.state === 'waiting' ? (
+                  <Button label="Cancel" variant="ghost" size="sm" onClick={() => void act.cancelConnect(id)} />
+                ) : enabled ? (
+                  <>
+                    <Button label="Usage page" variant="ghost" size="sm" onClick={() => void act.openUsagePage(id)} />
+                    <Button label="Disconnect" variant="secondary" size="sm" onClick={() => void act.disconnectProvider(id)} />
+                  </>
+                ) : (
+                  <Button label="Connect" variant="primary" size="sm" onClick={() => void act.connectProvider(id)} />
+                )}
               </HStack>
             </Row>
             {enabled && snap && (snap.windows.length ? snap.windows.map((w, i) => (
-              <Row key={w.name} label={w.name} description={resetLabel(w, Date.now()) ?? undefined} last={i === snap.windows.length - 1}>
+              <Row key={w.name} label={w.name} description={resetLabel(w, Date.now()) ?? undefined} last={i === snap.windows.length - 1 && !snap.statusMessage}>
                 <Badge label={w.usedPercent == null ? 'unknown' : `${Math.round(w.usedPercent)}% used`} />
               </Row>
-            )) : <Row label={snap.statusMessage ?? 'No data yet.'} last />)}
+            )) : null)}
+            {enabled && snap?.statusMessage && <Row label={snap.statusMessage} last />}
           </Group>
         );
       })}
@@ -505,17 +526,28 @@ function Privacy({ s }: { s: AppState }) {
 }
 
 function WhatsNew() {
-  const items = [
-    'The BOO pill sits at the top of your screen. Hover it, click it, or press Ctrl + Alt + B.',
-    'Reminders: Microsoft To Do, or BOO’s own reminders that understand “in 20m” and “at 5pm”.',
-    'Calendars from Outlook / Microsoft 365, Google and iCloud, with one-click Join for Zoom, Meet, Teams and Webex.',
-    'Keep Awake with a mug you fill to choose how long, and it can keep a laptop going with the lid closed.',
-    'Focus timer, tasks, notepad, Insights, the Buddy Pass, and Claude Code and Codex usage meters.',
+  const releases: { version: string; items: string[] }[] = [
+    { version: 'BOO for Windows 1.0.1', items: [
+      'Music player for Spotify, Apple Music and other players: waves in the pill, play or pause right there, and a Music tab with artwork, a progress bar you can drag, and lyrics that follow the song.',
+      'Provider accounts rebuilt: press Connect once and BOO finds your sign-in, or installs and signs in for you, then carries on by itself.',
+      'Codex reads your live account usage; Cursor reads usage from the signed-in Cursor app.',
+      'The panel remembers the tab you left open.',
+      'Hide BOO from the pill or the tray, and the panel is calmer and tidier.',
+    ] },
+    { version: 'BOO for Windows 1.0', items: [
+      'The BOO pill at the top of your screen, opened by hover, click or Ctrl + Alt + B.',
+      'Reminders with Microsoft To Do, and calendars from Outlook, Google and iCloud with one-click Join.',
+      'Keep Awake with a mug you fill to choose how long, focus timer, tasks, notepad, Insights and the Buddy Pass.',
+    ] },
   ];
   return (
-    <Group title="BOO for Windows 1.0">
-      {items.map((t, i) => <Row key={i} label={t} last={i === items.length - 1} />)}
-    </Group>
+    <>
+      {releases.map((r) => (
+        <Group key={r.version} title={r.version}>
+          {r.items.map((t, i) => <Row key={i} label={t} last={i === r.items.length - 1} />)}
+        </Group>
+      ))}
+    </>
   );
 }
 

@@ -40,6 +40,8 @@ for (const page of ['notch', 'settings']) {
   fs.copyFileSync(path.join(root, 'src/renderer/html', `${page}.html`), path.join(out, 'renderer', `${page}.html`));
 }
 fs.cpSync(path.join(root, 'assets'), path.join(out, 'assets'), { recursive: true });
+// The WinRT helper (music and Focus) runs in PowerShell, so it ships as a real file next to the bundle.
+fs.cpSync(path.join(root, 'src/main/helpers'), path.join(out, 'helpers'), { recursive: true });
 // Hairline figures are plain scripts that run before the React bundle: the host shim, the kernel, the figure.
 fs.mkdirSync(path.join(out, 'renderer', 'figures'), { recursive: true });
 for (const f of ['host.js', 'hairline-kernel.js', 'mug.js']) {

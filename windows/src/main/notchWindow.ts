@@ -106,6 +106,10 @@ export class NotchWindow {
 
   setPinned(p: boolean) { this.pinned = p; }
 
+  private hoverBlocked = false;
+  /** The pointer is on the pill's play/pause control: hovering must not open the panel. */
+  setHoverBlocked(on: boolean) { this.hoverBlocked = on; if (on) this.hoverSince = null; }
+
   setHoldOpen(h: boolean) { this.holdOpen = h; }
 
   expand(focus = false) {
@@ -158,7 +162,7 @@ export class NotchWindow {
       // The pill moves to whichever display the pointer goes to, but never while it is open.
       if (this.prefs().followActiveDisplay && this.display().id !== this.displayID) this.layout();
       if (!this.prefs().openOnHover) { this.hoverSince = null; return; }
-      if (this.cursorInside(0)) {
+      if (this.cursorInside(0) && !this.hoverBlocked) {
         this.hoverSince ??= now;
         if (now - this.hoverSince >= this.prefs().hoverDelayMs) this.expand(false);
       } else {

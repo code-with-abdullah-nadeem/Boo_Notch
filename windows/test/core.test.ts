@@ -4,7 +4,8 @@ import { FocusEngine, type FocusHost, formatClock } from '../src/core/focus';
 import { DEFAULT_PREFERENCES, newCompanion, normalizeData } from '../src/core/store';
 import { normalizeFeedURL, parseICS, resolveZone } from '../src/core/ics';
 import { bestMeetingURL, collapsedPriorityMeeting, computeMeetingState, deduplicate, joinLabel } from '../src/core/meeting';
-import { claudeSnapshot, claudeTokenFromCredentials, codexSnapshotFromTail, cursorSnapshot, resetLabel } from '../src/core/usage';
+import { claudeSnapshot, claudeTokenFromCredentials, codexAuthFromFile, codexSnapshotFromAPI, codexSnapshotFromTail, cursorCookie, cursorSnapshot, cursorSnapshotFromAPI, resetLabel } from '../src/core/usage';
+import { currentLine, parseLRC, parseLyrics } from '../src/core/lyrics';
 import { achievement, buddySnapshot, deriveMood, holidayOutfit, recordMeetingSurvived } from '../src/core/companion';
 import { computeInsights } from '../src/core/insights';
 import { addLocal, dueLabel, dueNow, parseReminder, prune, setDone } from '../src/core/reminders';
@@ -384,5 +385,52 @@ describe('reminders', () => {
     expect(dueLabel(at(17, 17), now)).toMatch(/5:00/);
     expect(dueLabel(at(18, 9), now)).toMatch(/^tomorrow/);
     expect(dueLabel(at(17, 10), now)).toMatch(/overdue/);
+  });
+});
+
+describe('1.0.1: providers and lyrics', () => {
+  it('reads Codex account usage from the API', () => {
+    const now = 1_000_000_000;
+    const s = codexSnapshotFromAPI({ plan_type: 'plus', rate_limit: { primary_window: { used_percent: 23, limit_window_seconds: 18000, reset_after_seconds: 3600 }, secondary_window: { used_percent: 41, limit_window_seconds: 604800, reset_at: 1_000_500 } } }, now)!;
+    expect(s.windows.map((w) => w.name)).toEqual(['5-hour session', 'Weekly']);
+    expect(s.windows[0].resetsAt).toBe(now + 3600_000);
+    expect(s.windows[1].resetsAt).toBe(1_000_500_000);
+    expect(s.planLabel).toBe('Plus');
+    expect(codexSnapshotFromAPI({}, now)).toBeNull();
+    expect(codexAuthFromFile('{"tokens":{"access_token":"a","account_id":"x"}}')).toEqual({ access: 'a', account: 'x' });
+    expect(codexAuthFromFile('{"OPENAI_API_KEY":"sk"}')).toBeNull();
+  });
+
+  it('reads Cursor plan usage and builds its session cookie', () => {
+    const now = Date.UTC(2026, 11, 17);
+    const s = cursorSnapshotFromAPI({ membershipType: 'pro_plus', billingCycleEnd: '2027-01-01T00:00:00.000Z', individualUsage: { plan: { totalPercentUsed: 12.5, apiPercentUsed: 3 } } }, now)!;
+    expect(s.windows.map((w) => `${w.name} ${w.usedPercent}`)).toEqual(['Total 12.5', 'API 3']);
+    expect(s.planLabel).toBe('Pro Plus');
+    const payload = Buffer.from(JSON.stringify({ sub: 'auth0|user_42', exp: now / 1000 + 3600 })).toString('base64url');
+    expect(cursorCookie(`h.${payload}.s`, now)?.cookie).toBe(`user_42%3A%3Ah.${payload}.s`);
+    expect(cursorCookie(`h.${payload}.s`, now + 7200_000)).toBeNull();
+  });
+
+  it('parses synced lyrics with several stamps per line', () => {
+    const lines = parseLRC('[ar:Someone]\n[00:12.50]Hello\n[00:05.00][01:00.00]Chorus\nno stamp');
+    expect(lines).toEqual([{ time: 5, text: 'Chorus' }, { time: 12.5, text: 'Hello' }, { time: 60, text: 'Chorus' }]);
+    expect(currentLine(lines, 13)).toBe(1);
+    expect(currentLine(lines, 1)).toBe(-1);
+    expect(parseLyrics({ plainLyrics: ' words ' })).toEqual({ kind: 'plain', text: 'words' });
+    expect(parseLyrics({ instrumental: true })).toEqual({ kind: 'none' });
+  });
+});
+
+describe('Cursor app token on Windows', () => {
+  it('decrypts Chromium v10 safe storage', async () => {
+    const { decryptV10 } = await import('../src/main/cursorToken');
+    const crypto = await import('node:crypto');
+    const key = crypto.randomBytes(32), nonce = crypto.randomBytes(12);
+    const c = crypto.createCipheriv('aes-256-gcm', key, nonce);
+    const body = Buffer.concat([c.update('header.payload.sig', 'utf8'), c.final()]);
+    const blob = Buffer.concat([Buffer.from('v10'), nonce, body, c.getAuthTag()]);
+    expect(decryptV10(blob, key)).toBe('header.payload.sig');
+    expect(decryptV10(blob, crypto.randomBytes(32))).toBeNull();
+    expect(decryptV10(Buffer.from('v11xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'), key)).toBeNull();
   });
 });

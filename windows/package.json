@@ -1,7 +1,7 @@
 {
   "name": "boo-notch-windows",
   "productName": "BOO",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Boo Notch for Windows: a focus companion that lives at the top of your screen.",
   "license": "MIT",
   "author": "Boo Notch contributors",
@@ -71,7 +71,10 @@
     },
     "portable": {
       "artifactName": "BOO-Portable-${version}.${ext}"
-    }
+    },
+    "asarUnpack": [
+      "dist/helpers/**"
+    ]
   },
   "allowScripts": {
     "esbuild@0.28.2": true,

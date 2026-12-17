@@ -116,3 +116,75 @@ export function cursorSnapshot(now: number): UsageSnapshot {
 }
 
 export const PROVIDER_NAMES = { codex: 'Codex', claude: 'Claude Code', cursor: 'Cursor' } as const;
+
+/**
+ * Codex account usage (chatgpt.com/backend-api/wham/usage), port of CodexUsageProvider.snapshot(fromAPI:):
+ * `rate_limit.primary_window` / `secondary_window`, each labelled by its real length.
+ */
+export function codexSnapshotFromAPI(obj: unknown, now: number): UsageSnapshot | null {
+  const o = (obj && typeof obj === 'object' ? obj : {}) as Record<string, any>;
+  const limit = o.rate_limit;
+  if (!limit || typeof limit !== 'object') return null;
+  const windows: UsageWindow[] = [];
+  for (const key of ['primary_window', 'secondary_window']) {
+    const w = limit[key];
+    if (!w || typeof w.used_percent !== 'number') continue;
+    const minutes = typeof w.limit_window_seconds === 'number' ? Math.floor(w.limit_window_seconds / 60) : null;
+    const reset = typeof w.reset_at === 'number' ? w.reset_at * 1000 : typeof w.reset_after_seconds === 'number' ? now + w.reset_after_seconds * 1000 : null;
+    windows.push({ name: periodName(minutes), usedPercent: w.used_percent, remainingPercent: Math.max(0, 100 - w.used_percent), resetsAt: reset, periodMinutes: minutes });
+  }
+  if (!windows.length) return null;
+  const plan = typeof o.plan_type === 'string' ? o.plan_type.charAt(0).toUpperCase() + o.plan_type.slice(1) : null;
+  return { provider: 'codex', planLabel: plan, windows, refreshedAt: now, sourceKind: 'subscriptionQuota', freshness: 'fresh', statusMessage: null };
+}
+
+/** The `access_token` and `account_id` Codex keeps in `~/.codex/auth.json`. Read only, never rewritten. */
+export function codexAuthFromFile(json: string): { access: string; account: string | null } | null {
+  try {
+    const t = (JSON.parse(json) as Record<string, any>).tokens;
+    if (typeof t?.access_token !== 'string' || !t.access_token) return null;
+    return { access: t.access_token, account: typeof t.account_id === 'string' ? t.account_id : null };
+  } catch {
+    return null;
+  }
+}
+
+/** Cursor plan usage (cursor.com/api/usage-summary), port of CursorUsageProvider.snapshot(from:). */
+export function cursorSnapshotFromAPI(obj: unknown, now: number): UsageSnapshot | null {
+  const o = (obj && typeof obj === 'object' ? obj : {}) as Record<string, any>;
+  const plan = o.individualUsage?.plan;
+  if (!plan || typeof plan !== 'object') return null;
+  let reset: number | null = typeof o.billingCycleEnd === 'string' ? Date.parse(o.billingCycleEnd) : null;
+  if (reset != null && (Number.isNaN(reset) || reset <= now)) reset = null;
+  const windows: UsageWindow[] = [];
+  for (const [key, name] of [['totalPercentUsed', 'Total'], ['autoPercentUsed', 'Auto'], ['apiPercentUsed', 'API']] as const) {
+    const used = plan[key];
+    if (typeof used !== 'number') continue;
+    windows.push({ name, usedPercent: used, remainingPercent: Math.max(0, 100 - used), resetsAt: reset });
+  }
+  if (!windows.length) return null;
+  const planName = typeof o.membershipType === 'string' ? o.membershipType.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()) : null;
+  return { provider: 'cursor', planLabel: planName, windows, refreshedAt: now, sourceKind: 'subscriptionQuota', freshness: 'fresh', statusMessage: null };
+}
+
+/** The claims of a JWT, without verifying it (only to read `sub` and `exp`). */
+export function jwtClaims(jwt: string): Record<string, unknown> | null {
+  const parts = jwt.split('.');
+  if (parts.length < 2) return null;
+  try {
+    const b = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(Buffer.from(b + '='.repeat((4 - (b.length % 4)) % 4), 'base64').toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** The `WorkosCursorSessionToken` cookie value for an app access token: `<user>%3A%3A<token>`, or null if expired. */
+export function cursorCookie(token: string, now: number): { cookie: string; exp: number } | null {
+  const c = jwtClaims(token);
+  const sub = typeof c?.sub === 'string' ? c.sub : null;
+  const exp = typeof c?.exp === 'number' ? c.exp * 1000 : null;
+  if (!sub || !exp || exp <= now + 60_000) return null;
+  const user = sub.split('|').pop() ?? sub;
+  return { cookie: `${user}%3A%3A${token}`, exp };
+}
