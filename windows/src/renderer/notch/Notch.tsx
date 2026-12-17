@@ -53,7 +53,7 @@ function Collapsed({ state }: { state: AppState }) {
 
   return (
     <div className="pill-host">
-      <div className={`pill mood-${state.companion.mood}`} ref={ref} onClick={() => void act.expand()} title="Open BOO (or hover)">
+      <div className={`pill mood-${state.companion.mood}`} ref={ref} onClick={() => void act.expand()} onContextMenu={(e) => { e.preventDefault(); window.boo.pillMenu(); }} title="Open BOO · right-click to hide">
         {showsTimer && !m && <i className="pill-progress" style={{ transform: `scaleX(${state.timer.elapsed / Math.max(1, state.timer.elapsed + state.timer.secondsRemaining)})` }} />}
         {(p.showCompanionCollapsed || !showsTimer) && (
           <CompanionFace lookID={state.companion.appearanceID} size={18} outfit={state.companion.outfit} mood={state.companion.mood} title={state.companion.mood.toUpperCase()} />
@@ -61,12 +61,12 @@ function Collapsed({ state }: { state: AppState }) {
         {m ? (
           <>
             <span className="pill-label">{p.showEventTitles ? m.title : 'Meeting'}</span>
-            <span className="pill-meeting">{state.meeting.kind === 'onCall' ? 'ON A CALL' : meetingCountdown(m, now)}</span>
+            <span className="pill-meeting">{state.meeting.kind === 'onCall' ? 'On a call' : meetingCountdown(m, now)}</span>
           </>
         ) : showsTimer ? (
           <>
             <span className="pill-timer" style={{ color: timerColor }}>
-              {state.timer.state.kind === 'pausedManual' ? 'PAUSE' : formatClock(state.timer.secondsRemaining)}
+              {state.timer.state.kind === 'pausedManual' ? 'Paused' : formatClock(state.timer.secondsRemaining)}
             </span>
             {firstOpen && <><span className="pill-dot">·</span><span className="pill-label dim">{firstOpen.title}</span></>}
           </>
@@ -214,7 +214,7 @@ function TasksCard({ state }: { state: AppState }) {
         {tasks.length === 0 && (
           <li className="empty">
             <CompanionFace lookID={state.companion.appearanceID} size={30} outfit={state.companion.outfit} mood="hungry" blinks={!state.preferences.reduceMotion} />
-            <span>{state.companion.name} is hungry.<br />Feed it a task.</span>
+            <span>{state.companion.name} is hungry<br />Feed it a task</span>
           </li>
         )}
         {tasks.map((t, i) => (
@@ -277,11 +277,11 @@ function TaskRow({ task, active, dragging, onDragStart, onDragEnd, onDrop }: {
       )}
       {!task.isCompleted && !editing && (
         <span className="task-tools">
-          <button className="mini" title="Focus on this task" onClick={() => void act.startFocus(task.id)}><I.IconPlay size={10} /></button>
-          <button className="mini" title="Delete task" onClick={() => void act.deleteTask(task.id)}><I.IconTrash size={11} /></button>
+          <button className="mini" title="Focus on this task" onClick={() => void act.startFocus(task.id)}><I.IconPlay size={12} /></button>
+          <button className="mini" title="Delete task" onClick={() => void act.deleteTask(task.id)}><I.IconTrash size={12} /></button>
         </span>
       )}
-      {task.isCompleted && <button className="mini task-tools" title="Delete task" onClick={() => void act.deleteTask(task.id)}><I.IconTrash size={11} /></button>}
+      {task.isCompleted && <button className="mini task-tools" title="Delete task" onClick={() => void act.deleteTask(task.id)}><I.IconTrash size={12} /></button>}
     </li>
   );
 }
@@ -304,7 +304,7 @@ function FocusCard({ state }: { state: AppState }) {
       {activeTask && k !== 'idle' && <div className="focus-task" title={activeTask.title}>{activeTask.title}</div>}
       <div className="focus-controls">
         <button className="pill-btn primary" onClick={() => void (running ? act.pauseFocus() : k === 'pausedManual' ? act.resumeFocus() : act.startFocus(null))}>
-          {running ? <I.IconPause size={11} /> : <I.IconPlay size={11} />} {running ? 'Pause' : 'Start'}
+          {running ? <I.IconPause size={12} /> : <I.IconPlay size={12} />} {running ? 'Pause' : 'Start'}
         </button>
         <button className="round" title="Reset timer" disabled={k === 'idle'} onClick={() => void act.resetFocus()}><I.IconReset size={12} /></button>
         <button className="pill-btn ghost mono" title="Start a break" onClick={() => void act.startBreak(false)}>Break</button>
@@ -360,7 +360,7 @@ function RemindersCard({ state }: { state: AppState }) {
               <span className="rem-title" title={r.title}>{r.title}</span>
               {r.dueAt != null && <span className="rem-due">{dueLabel(r.dueAt, now)}</span>}
             </span>
-            {r.source === 'local' && <button className="mini rem-del" title="Delete reminder" onClick={() => void act.deleteReminder(r.id)}><I.IconTrash size={11} /></button>}
+            {r.source === 'local' && <button className="mini rem-del" title="Delete reminder" onClick={() => void act.deleteReminder(r.id)}><I.IconTrash size={12} /></button>}
           </li>
         ))}
       </ul>
@@ -373,18 +373,14 @@ function RemindersCard({ state }: { state: AppState }) {
   );
 }
 
-/** The clock inside a ring that drains as the session runs. */
+/** The clock, as on the Mac card, with the pill's signature progress line under it. */
 function FocusRing({ state }: { state: AppState }) {
   const total = state.timer.secondsRemaining + state.timer.elapsed;
   const p = state.timer.state.kind === 'idle' || total === 0 ? 0 : state.timer.elapsed / total;
-  const R = 42, C = 2 * Math.PI * R;
   return (
     <div className="focus-clock">
-      <svg className="ring" viewBox="0 0 100 100" aria-hidden="true">
-        <circle cx="50" cy="50" r={R} className="ring-track" />
-        <circle cx="50" cy="50" r={R} className="ring-fill" strokeDasharray={C} strokeDashoffset={C * p} />
-      </svg>
       <span className="mono clock-digits">{formatClock(state.timer.secondsRemaining)}</span>
+      <span className="clock-line" aria-hidden="true"><i style={{ transform: `scaleX(${p})` }} /></span>
     </div>
   );
 }
@@ -442,9 +438,9 @@ function CalendarCard({ state }: { state: AppState }) {
       <div className="card-head">
         <b>{m.toLocaleDateString([], { month: 'long', year: 'numeric' })}</b>
         <span className="spacer" />
-        <button className="nav" aria-label="Previous month" onClick={() => shift(-1)}><I.IconChevronLeft size={11} /></button>
+        <button className="nav" aria-label="Previous month" onClick={() => shift(-1)}><I.IconChevronLeft size={12} /></button>
         <button className="today-btn" onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1).getTime()); setSelected(startOfDay(Date.now())); }}>Today</button>
-        <button className="nav" aria-label="Next month" onClick={() => shift(1)}><I.IconChevronRight size={11} /></button>
+        <button className="nav" aria-label="Next month" onClick={() => shift(1)}><I.IconChevronRight size={12} /></button>
       </div>
       <div className="cal-grid">
         {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span key={i} className="cal-wd">{d}</span>)}
@@ -512,9 +508,10 @@ function UsageStrip({ state }: { state: AppState }) {
   );
 }
 
-function barColor(p: number | null): string {
+/** Neutral until a limit is close: amber from 80%, red from 95%. */
+function barColor(p: number | null): string | undefined {
   if (p == null) return 'var(--secondary)';
-  return p >= 90 ? '#e0605a' : p >= 70 ? 'var(--warning)' : 'var(--success)';
+  return p >= 95 ? 'var(--danger)' : p >= 80 ? 'var(--warning)' : undefined;
 }
 
 // ---------------- insights ----------------
@@ -537,10 +534,10 @@ function Insights({ state }: { state: AppState }) {
         <progress value={i.completedWeek} max={Math.max(i.plannedWeek, 1)} />
         <span className="ink2 tiny">of {i.plannedWeek} planned</span>
         <hr />
-        <Stat icon={<I.IconClock size={11} />} label="Focus time" value={dur(i.focusWeekMinutes)} />
-        <Stat icon={<I.IconCalendar size={11} />} label="Active days" value={`${i.activeDays} of 7`} />
-        <Stat icon={<I.IconFlame size={11} />} label="Streak" value={i.streak === 1 ? '1 day' : `${i.streak} days`} />
-        <Stat icon={<I.IconSun size={11} />} label="Best hours" value={i.bestHour == null ? '–' : `${hourLabel(i.bestHour)} – ${hourLabel((i.bestHour + 1) % 24)}`} />
+        <Stat icon={<I.IconClock size={12} />} label="Focus time" value={dur(i.focusWeekMinutes)} />
+        <Stat icon={<I.IconCalendar size={12} />} label="Active days" value={`${i.activeDays} of 7`} />
+        <Stat icon={<I.IconFlame size={12} />} label="Streak" value={i.streak === 1 ? '1 day' : `${i.streak} days`} />
+        <Stat icon={<I.IconSun size={12} />} label="Best hours" value={i.bestHour == null ? '–' : `${hourLabel(i.bestHour)} – ${hourLabel((i.bestHour + 1) % 24)}`} />
       </div>
       <div className="card ins-chart">
         <div className="card-head">
@@ -586,7 +583,7 @@ function KeepAwakeCard({ state }: { state: AppState }) {
   const leftLabel = `${Math.floor(left / 3600_000)}h ${Math.floor((left % 3600_000) / 60_000)}m left`;
   return (
     <div className="card keep-awake">
-      <div className="card-head"><b>Keep Awake</b><span className="mono">{k.isActive ? 'ON' : 'OFF'}</span></div>
+      <div className="card-head"><b>Keep Awake</b><span className="mono">{k.isActive ? 'On' : 'Off'}</span></div>
       <div className="ka-body">
         <MugFigure hours={k.selectedHours} onPick={(h) => void act.setKeepAwakeHours(h)} />
         <div className="ka-main">
@@ -616,7 +613,7 @@ function KeepAwakeCard({ state }: { state: AppState }) {
               Stay awake with the lid closed {k.lidHeld && <b className="tiny">· holding</b>}
             </label>
           ) : null}
-          <div className="tiny ink2">Point at the mug to fill it, click to set the time.</div>
+          <div className="tiny ink2">Point at the mug to fill it, click to set the time</div>
         </div>
       </div>
     </div>

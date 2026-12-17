@@ -28,6 +28,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   showCursorMeter: false,
   showCompanionCollapsed: true,
   showTrayIcon: true,
+  showPill: true,
+  welcomed: false,
   showCompletedTasks: true,
   meetingNotifications: true,
   followActiveDisplay: false,

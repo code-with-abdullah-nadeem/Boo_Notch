@@ -21,6 +21,7 @@ const api = {
   },
   act: (name: ActionName, ...args: unknown[]) => ipcRenderer.invoke('boo:action', name, args),
   reportCollapsedWidth: (w: number) => ipcRenderer.send('boo:collapsed-width', w),
+  pillMenu: () => ipcRenderer.send('boo:pill-menu'),
 };
 
 contextBridge.exposeInMainWorld('boo', api);

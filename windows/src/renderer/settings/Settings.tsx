@@ -166,7 +166,8 @@ function General({ s }: { s: AppState }) {
     <>
       <Group title="Startup">
         <Toggle s={s} k="launchAtLogin" label="Open BOO when I sign in to Windows" />
-        <Toggle s={s} k="showTrayIcon" label="Show BOO in the system tray" description="Click it to open the panel, right-click for quick actions." last />
+        <Toggle s={s} k="showTrayIcon" label="Show BOO in the system tray" description="Click it to open the panel, right-click for quick actions." />
+        <Toggle s={s} k="showPill" label="Show the BOO pill at the top of the screen" description="Off hides BOO. Bring it back from the tray or with the shortcut. BOO keeps either the pill or the tray icon on, so it never disappears for good." last />
       </Group>
       <Group title="The pill">
         <Toggle s={s} k="openOnHover" label="Open on hover" />

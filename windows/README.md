@@ -15,7 +15,7 @@ It is a port of the macOS app in [`../BOO`](../BOO), built with Electron, TypeSc
 
 | Feature | Windows build |
 |---|---|
-| Collapsed pill / expanded panel | Top-centre pill on the main display, or on the display you are using. Opens on hover, click, the tray icon, or Ctrl + Alt + B (rebindable). Closes when the pointer leaves, on Esc, or on a click elsewhere. |
+| Collapsed pill / expanded panel | Top-centre pill on the main display, or on the display you are using. Right-click it (or use the tray) to **hide BOO**; the tray or the shortcut brings it back, and BOO never lets both the pill and the tray icon be off. Opens on hover, click, the tray icon, or Ctrl + Alt + B (rebindable). Closes when the pointer leaves, on Esc, or on a click elsewhere. |
 | Companion, moods, looks, outfits, holiday outfits | Same as Mac: 11 looks, 8 outfits, mood follows focus, meetings and feeding. |
 | Focus timer | Pomodoro with short/long breaks, auto-start options, pause on lock or sleep, focus on a task. |
 | Tasks | Add, edit (double-click), complete, delete, drag to reorder, optional link. |

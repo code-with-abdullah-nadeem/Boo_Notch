@@ -147,6 +147,10 @@ export interface Preferences {
   showCursorMeter: boolean;
   showCompanionCollapsed: boolean;
   showTrayIcon: boolean;
+  /** The pill at the top of the screen. Off hides BOO until it is shown again from the tray or the hotkey. */
+  showPill: boolean;
+  /** The one-time notice that says where BOO lives and how to hide it. */
+  welcomed: boolean;
   showCompletedTasks: boolean;
   meetingNotifications: boolean;
   followActiveDisplay: boolean;

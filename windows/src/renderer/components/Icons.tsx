@@ -1,11 +1,12 @@
 import type { SVGProps } from 'react';
 
-/** A handful of line icons standing in for the SF Symbols the Mac build uses. */
+/** A handful of line icons standing in for the SF Symbols the Mac build uses. One set: 12px in controls, 16px in
+ * the header, always a 1.5px stroke on screen (like lucide's absoluteStrokeWidth). */
 type P = SVGProps<SVGSVGElement> & { size?: number };
 
-function Svg({ size = 14, children, ...rest }: P) {
+function Svg({ size = 12, children, ...rest }: P) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={(1.5 * 24) / size}
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...rest}>
       {children}
     </svg>

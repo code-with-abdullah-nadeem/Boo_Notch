@@ -56,7 +56,7 @@ export class NotchWindow {
     this.win.setVisibleOnAllWorkspaces(true);
     this.applyContentProtection();
     this.win.loadFile(path.join(__dirname, 'renderer', 'notch.html'));
-    this.win.once('ready-to-show', () => { this.layout(); this.win.showInactive(); });
+    this.win.once('ready-to-show', () => { this.layout(); if (this.prefs().showPill) this.win.showInactive(); });
     this.win.on('blur', () => {
       // Clicking anywhere else closes the panel, unless a dialog or text field is holding it open.
       // Focus can bounce right after a hotkey or tray open (the launching app regains it): ignore that.
@@ -134,6 +134,13 @@ export class NotchWindow {
   toggle() {
     if (this.expanded) this.collapse();
     else this.expand(true);
+  }
+
+  /** Hides or shows the whole pill (Hide BOO). A hidden BOO opens again from the tray or the hotkey. */
+  setShown(shown: boolean) {
+    if (this.win.isDestroyed()) return;
+    if (shown) { this.layout(); this.win.showInactive(); }
+    else { this.collapse(); this.win.hide(); }
   }
 
   private cursorInside(margin: number): boolean {

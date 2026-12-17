@@ -104,6 +104,7 @@ class BooApp {
     this.applyLoginItem();
     this.setupPowerEvents();
     this.applyHolidayOutfit();
+    setTimeout(() => this.welcome(), 2500);
 
     setInterval(() => { if (this.engine.tick()) this.broadcast(); }, 500);
     setInterval(() => this.tickMeeting(), 10_000);
@@ -306,10 +307,35 @@ class BooApp {
     const accel = this.prefs().hotkey;
     if (!accel) return;
     try {
-      if (!globalShortcut.register(accel, () => this.notch.toggle())) console.warn('BOO: hotkey in use', accel);
+      if (!globalShortcut.register(accel, () => this.showOrToggle())) console.warn('BOO: hotkey in use', accel);
     } catch (e) {
       console.warn('BOO: invalid hotkey', accel, e);
     }
+  }
+
+/** The hotkey and the tray: a hidden BOO comes back open; otherwise the panel toggles. */
+  private showOrToggle() {
+    if (!this.prefs().showPill) { this.setPref('showPill', true); this.notch.expand(true); return; }
+    this.notch.toggle();
+  }
+
+  /** Right-click on the pill. */
+  private pillMenu() {
+    Menu.buildFromTemplate([
+      { label: 'Open BOO', accelerator: this.prefs().hotkey, click: () => this.notch.expand(true) },
+      { label: 'Hide BOO', click: () => this.setPref('showPill', false) },
+      { type: 'separator' },
+      { label: 'Settings…', click: () => this.openSettings() },
+      { label: 'Quit BOO', click: () => app.quit() },
+    ]).popup({ window: this.notch.win });
+  }
+
+  /** Shown once: where BOO lives and how to put it away. */
+  private welcome() {
+    if (this.prefs().welcomed) return;
+    this.data.preferences.welcomed = true;
+    this.store.save();
+    this.notify('BOO is at the top of your screen', `Hover it or press ${this.prefs().hotkey.replace(/Control/g, 'Ctrl').replace(/\+/g, ' + ')} to open it. Right-click it to hide BOO.`);
   }
 
   private applyLoginItem() {
@@ -333,7 +359,7 @@ class BooApp {
     if (this.tray) return;
     this.tray = new Tray(nativeImage.createFromPath(this.iconPath('tray.png')));
     this.tray.setToolTip('BOO');
-    this.tray.on('click', () => this.notch.toggle());
+    this.tray.on('click', () => this.showOrToggle());
     this.rebuildTrayMenu();
   }
 
@@ -341,7 +367,10 @@ class BooApp {
     if (!this.tray) return;
     const running = this.engine.state.kind === 'runningFocus' || this.engine.state.kind === 'timedBreak';
     this.tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Open BOO', accelerator: this.prefs().hotkey, click: () => this.notch.expand(true) },
+      { label: 'Open BOO', accelerator: this.prefs().hotkey, click: () => { if (!this.prefs().showPill) this.setPref('showPill', true); this.notch.expand(true); } },
+      this.prefs().showPill
+        ? { label: 'Hide BOO', click: () => this.setPref('showPill', false) }
+        : { label: 'Show BOO', click: () => this.setPref('showPill', true) },
       { type: 'separator' },
       running
         ? { label: 'Pause focus', click: () => this.engine.pause('manual') }
@@ -359,7 +388,7 @@ class BooApp {
   private lastTrayKey = '';
   private updateTrayTooltip(s: AppState) {
     if (!this.tray) return;
-    const key = `${s.timer.state.kind}|${s.keepAwake.isActive}|${s.preferences.hotkey}`;
+    const key = `${s.timer.state.kind}|${s.keepAwake.isActive}|${s.preferences.hotkey}|${s.preferences.showPill}`;
     if (key !== this.lastTrayKey) { this.lastTrayKey = key; this.rebuildTrayMenu(); }
     this.tray.setToolTip(s.timer.state.kind === 'runningFocus' ? `BOO · focusing` : 'BOO');
   }
@@ -400,6 +429,7 @@ class BooApp {
       return fn(...(Array.isArray(args) ? args : []));
     });
     ipcMain.handle('boo:get-state', () => this.snapshot());
+    ipcMain.on('boo:pill-menu', () => this.pillMenu());
     ipcMain.on('boo:collapsed-width', (_e, w: number) => { if (typeof w === 'number') this.notch.setCollapsedWidth(w); });
     // Links clicked inside the app open in the default browser, never in an Electron window.
     app.on('web-contents-created', (_e, wc) => {
@@ -544,12 +574,16 @@ class BooApp {
     const p = this.prefs();
     if (!(key in p)) return;
     p[key] = value;
+    // BOO must stay reachable: the pill and the tray icon are never both off.
+    if (key === 'showPill' && !value && !p.showTrayIcon) { p.showTrayIcon = true; this.setupTray(); }
+    if (key === 'showTrayIcon' && !value && !p.showPill) { p.showPill = true; this.notch.setShown(true); }
     this.store.save();
     switch (key) {
       case 'hotkey': this.registerHotkey(); break;
       case 'launchAtLogin': this.applyLoginItem(); break;
       case 'hideFromScreenCapture': this.notch.applyContentProtection(); break;
       case 'showTrayIcon': this.setupTray(); break;
+      case 'showPill': this.notch.setShown(!!value); this.rebuildTrayMenu(); break;
       case 'keepScreenOn': this.keepAwake.refresh(); break;
       case 'holidayOutfits': this.applyHolidayOutfit(); break;
       case 'meetingLeadMinutes': this.tickMeeting(); break;
