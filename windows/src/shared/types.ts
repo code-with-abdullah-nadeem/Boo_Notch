@@ -94,6 +94,32 @@ export interface CalendarEvent {
 
 export type ICSSlot = 'google' | 'outlook' | 'apple' | 'other';
 
+// ---- Reminders: Microsoft To Do (the Windows counterpart of Apple Reminders) or BOO's own ----
+
+export interface ReminderItem {
+  id: string;
+  listID: string;
+  title: string;
+  isCompleted: boolean;
+  dueAt: number | null;
+  source: 'local' | 'microsoft';
+  /** Local reminders only: the due notification has been shown. */
+  notified?: boolean;
+  completedAt?: number | null;
+}
+
+export interface ReminderList { id: string; title: string; isDefault: boolean }
+
+export interface MicrosoftView {
+  configured: boolean;
+  connected: boolean;
+  account: string | null;
+  pending: { code: string; url: string; expiresAt: number } | null;
+  error: string | null;
+  syncing: boolean;
+  lists: ReminderList[];
+}
+
 export interface Preferences {
   launchAtLogin: boolean;
   openOnHover: boolean;
@@ -123,6 +149,15 @@ export interface Preferences {
   showTrayIcon: boolean;
   showCompletedTasks: boolean;
   meetingNotifications: boolean;
+  followActiveDisplay: boolean;
+  attemptLidClosedAwake: boolean;
+  remindersTodayOnly: boolean;
+  enabledReminderListIDs: string[];
+  showMicrosoftCalendar: boolean;
+  /** Microsoft app registration (public client) used for To Do and Outlook calendar sign-in. */
+  microsoftClientID: string;
+  /** Lid action values to put back if BOO quit while holding the lid open. */
+  lidRestore?: { ac: number; dc: number } | null;
   hotkey: string; // Electron accelerator
   lastSeenVersion?: string | null;
 }
@@ -138,6 +173,7 @@ export interface PersistedData {
   notes: DailyNote[];
   meetings: MeetingAttendanceRecord[];
   cachedEvents: CalendarEvent[];
+  reminders: ReminderItem[];
   preferences: Preferences;
 }
 
@@ -190,6 +226,9 @@ export interface KeepAwakeView {
   endsAt: number | null;
   selectedHours: number;
   statusText: string;
+  /** This PC has a lid (Windows reports a lid-close action). */
+  hasLid: boolean;
+  lidHeld: boolean;
 }
 
 export interface CalendarFeedView {
@@ -212,6 +251,8 @@ export interface AppState {
   calendarFeeds: CalendarFeedView[];
   calendarSyncing: boolean;
   calendarLastSync: number | null;
+  reminders: ReminderItem[];
+  microsoft: MicrosoftView;
   meeting: MeetingUIState;
   collapsedMeeting: CalendarEvent | null;
   timer: TimerView;
@@ -246,6 +287,14 @@ export interface Actions {
   setCompanionName(name: string): void;
   setCompanionLook(id: CompanionLookID): void;
   setOutfit(o: HolidayOutfit): void;
+  // reminders
+  addReminder(title: string, dueAt?: number | null): void;
+  completeReminder(id: string, done: boolean): void;
+  deleteReminder(id: string): void;
+  microsoftSignIn(): void;
+  microsoftCancelSignIn(): void;
+  microsoftSignOut(): void;
+  refreshMicrosoft(): void;
   // calendar / meetings
   setCalendarFeed(slot: ICSSlot, url: string): Promise<{ ok: boolean; error?: string }>;
   removeCalendarFeed(slot: ICSSlot): void;
@@ -266,7 +315,8 @@ export interface Actions {
   // prefs
   setPreference<K extends keyof Preferences>(key: K, value: Preferences[K]): void;
   // windows
-  expand(): void;
+  /** Opens the panel; `focus: false` opens it the way hovering does, without taking the keyboard. */
+  expand(focus?: boolean): void;
   collapse(): void;
   openSettings(section?: string): void;
   setPanelPinned(pinned: boolean): void;

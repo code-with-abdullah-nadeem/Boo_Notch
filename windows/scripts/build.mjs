@@ -18,6 +18,8 @@ await build({
   target: 'node22',
   format: 'cjs',
   external: ['electron'],
+  // The Microsoft app registration's client ID is baked in at build time (see README, "Microsoft account").
+  define: { 'process.env.BOO_MS_CLIENT_ID': JSON.stringify(process.env.BOO_MS_CLIENT_ID ?? '') },
 });
 
 await build({
@@ -28,6 +30,9 @@ await build({
   target: 'chrome130',
   format: 'iife',
   jsx: 'automatic',
+  // Astryx ships its theme fonts as local woff2 files; keep them next to the bundle (CSP allows only 'self').
+  loader: { '.woff2': 'file', '.woff': 'file', '.ttf': 'file' },
+  assetNames: 'fonts/[name]-[hash]',
   define: { 'process.env.NODE_ENV': JSON.stringify(prod ? 'production' : 'development') },
 });
 
@@ -35,4 +40,9 @@ for (const page of ['notch', 'settings']) {
   fs.copyFileSync(path.join(root, 'src/renderer/html', `${page}.html`), path.join(out, 'renderer', `${page}.html`));
 }
 fs.cpSync(path.join(root, 'assets'), path.join(out, 'assets'), { recursive: true });
+// Hairline figures are plain scripts that run before the React bundle: the host shim, the kernel, the figure.
+fs.mkdirSync(path.join(out, 'renderer', 'figures'), { recursive: true });
+for (const f of ['host.js', 'hairline-kernel.js', 'mug.js']) {
+  fs.copyFileSync(path.join(root, 'src/renderer/figures', f), path.join(out, 'renderer', 'figures', f));
+}
 console.log('BOO built to', out);

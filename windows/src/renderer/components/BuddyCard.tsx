@@ -3,6 +3,7 @@ import type { AppState } from '../../shared/types';
 import { achievement, buddySnapshot, formatDuration, look, mix } from '../../core/companion';
 import { CompanionFace } from './Companion';
 import { act } from '../api';
+import './buddy.css';
 
 /** Fixed 640×400 composition, used for both the on-screen card and the exported PNG (port of AchievementCardView). */
 export function AchievementCard({ state, animated }: { state: AppState; animated: boolean }) {
@@ -83,11 +84,11 @@ export function BuddyPass({ state, width, onClose }: { state: AppState; width: n
         </div>
       </div>
       <div className="buddy-actions">
-        <button className="btn" onClick={() => void capture('save')}>Save Image</button>
-        <button className="btn" onClick={() => void capture('copy')}>Copy</button>
+        <button className="buddy-btn" onClick={() => void capture('save')}>Save Image</button>
+        <button className="buddy-btn" onClick={() => void capture('copy')}>Copy</button>
         {msg && <span className="buddy-msg">{msg}</span>}
-        <span className="spacer" />
-        {onClose && <button className="btn" onClick={onClose}>Close</button>}
+        <span className="buddy-spacer" />
+        {onClose && <button className="buddy-btn" onClick={onClose}>Close</button>}
       </div>
       {exporting && (
         <div className="buddy-export" ref={exportRef}>

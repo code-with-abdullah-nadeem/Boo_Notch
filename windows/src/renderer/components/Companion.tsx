@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import type { CompanionLookID, CompanionMood, HolidayOutfit } from '../../shared/types';
 import { look as lookFor, mix } from '../../core/companion';
+import './companion.css';
 
 /**
  * Port of CompanionFace + CostumeView (CompanionView.swift), drawn in SVG on a 100×100 grid whose centre
@@ -8,14 +9,21 @@ import { look as lookFor, mix } from '../../core/companion';
  * so the SVG overflows its box on purpose.
  */
 export function CompanionFace({
-  lookID, size, outfit = 'none', mood, blinks = true, title,
-}: { lookID: CompanionLookID | string; size: number; outfit?: HolidayOutfit; mood?: CompanionMood; blinks?: boolean; title?: string }) {
+  lookID, size, outfit = 'none', mood, blinks = true, title, gaze,
+}: {
+  lookID: CompanionLookID | string; size: number; outfit?: HolidayOutfit; mood?: CompanionMood; blinks?: boolean; title?: string;
+  /** Where the eyes look, each axis −1…1 (the header follows the pointer). */
+  gaze?: { x: number; y: number };
+}) {
   const l = lookFor(lookID);
   const gid = useId().replace(/:/g, '');
   const restful = mood === 'resting' || mood === 'timedBreak';
   const mouthColor = mood === 'hungry' ? '#ebb86b' : 'rgba(0,0,0,0.55)';
   const ink = l.halloween ? l.faceInk : 'rgba(0,0,0,0.75)';
   const eyeClass = blinks ? 'boo-eye blink' : 'boo-eye';
+  // Eyes shift up to 5 units toward the gaze; resting eyes droop shut a little.
+  const look = `translate(${(gaze?.x ?? 0) * 5} ${(gaze?.y ?? 0) * 4})`;
+  const sleepy = restful ? 'scale(1 0.55)' : '';
   return (
     <svg width={size} height={size} viewBox="0 0 100 100" className="companion" role="img" aria-label={title ?? 'Companion'}
       style={{ overflow: 'visible', filter: `${restful ? 'saturate(0.65) ' : ''}drop-shadow(0 ${size * 0.04}px ${size * 0.06}px ${l.color}73)` }}>
@@ -41,8 +49,12 @@ export function CompanionFace({
         </>
       ) : (
         <>
-          <rect className={eyeClass} x="27" y="35" width="12" height="14" rx="6" fill={ink} />
-          <rect className={eyeClass} x="61" y="35" width="12" height="14" rx="6" fill={ink} />
+          <g transform={look} className="boo-eyes">
+            <g transform={sleepy} style={{ transformOrigin: '50px 49px' }}>
+              <rect className={eyeClass} x="27" y="35" width="12" height="14" rx="6" fill={ink} />
+              <rect className={eyeClass} x="61" y="35" width="12" height="14" rx="6" fill={ink} />
+            </g>
+          </g>
           <rect x="36" y="57" width="28" height="8" rx="4" fill={mouthColor} />
         </>
       )}

@@ -7,6 +7,7 @@ import { bestMeetingURL, collapsedPriorityMeeting, computeMeetingState, deduplic
 import { claudeSnapshot, claudeTokenFromCredentials, codexSnapshotFromTail, cursorSnapshot, resetLabel } from '../src/core/usage';
 import { achievement, buddySnapshot, deriveMood, holidayOutfit, recordMeetingSurvived } from '../src/core/companion';
 import { computeInsights } from '../src/core/insights';
+import { addLocal, dueLabel, dueNow, parseReminder, prune, setDone } from '../src/core/reminders';
 import type { CalendarEvent, FocusSessionRecord, Preferences, TaskItem } from '../src/shared/types';
 
 describe('tasks (port of TaskServiceTests)', () => {
@@ -351,5 +352,37 @@ describe('insights and store', () => {
     expect(d.preferences.focusMinutes).toBe(50);
     expect(d.preferences.shortBreakMinutes).toBe(5);
     expect(normalizeData('garbage').tasks).toEqual([]);
+  });
+});
+
+describe('reminders', () => {
+  const now = new Date(2026, 11, 17, 15, 0).getTime(); // 3 pm
+  const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
+
+  it('reads a time out of what was typed', () => {
+    expect(parseReminder('stretch in 20m', now)).toEqual({ title: 'stretch', dueAt: now + 20 * 60_000 });
+    expect(parseReminder('call mom at 5pm', now)).toEqual({ title: 'call mom', dueAt: at(17, 17) });
+    expect(parseReminder('standup notes tomorrow 9:30', now)).toEqual({ title: 'standup notes', dueAt: at(18, 9, 30) });
+    expect(parseReminder('pay rent tomorrow', now)).toEqual({ title: 'pay rent', dueAt: at(18, 9) });
+    expect(parseReminder('water plants at 9', now)).toEqual({ title: 'water plants', dueAt: at(18, 9) }); // 9 has passed today
+    expect(parseReminder('buy 2 apples', now)).toEqual({ title: 'buy 2 apples', dueAt: null });
+    expect(parseReminder('Go to excise office', now)).toEqual({ title: 'Go to excise office', dueAt: null });
+  });
+
+  it('announces a due reminder once and prunes old completed ones', () => {
+    let items = addLocal([], 'stretch in 1m', now);
+    expect(dueNow(items, now)).toHaveLength(0);
+    expect(dueNow(items, now + 61_000)).toHaveLength(1);
+    items = items.map((r) => ({ ...r, notified: true }));
+    expect(dueNow(items, now + 61_000)).toHaveLength(0);
+    items = setDone(items, items[0].id, true, now);
+    expect(prune(items, now + 3600_000)).toHaveLength(1);
+    expect(prune(items, now + 2 * 86_400_000)).toHaveLength(0);
+  });
+
+  it('labels due times', () => {
+    expect(dueLabel(at(17, 17), now)).toMatch(/5:00/);
+    expect(dueLabel(at(18, 9), now)).toMatch(/^tomorrow/);
+    expect(dueLabel(at(17, 10), now)).toMatch(/overdue/);
   });
 });

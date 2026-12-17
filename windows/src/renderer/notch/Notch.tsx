@@ -7,9 +7,12 @@ import { CompanionFace } from '../components/Companion';
 import { BuddyPass } from '../components/BuddyCard';
 import * as I from '../components/Icons';
 import { formatClock, timerIsVisible } from '../../core/focus';
-import { buddyNumberLabel, formatDuration } from '../../core/companion';
+import { buddyNumberLabel } from '../../core/companion';
 import { domainLabel, isValidHTTPURL, listedTasks } from '../../core/tasks';
 import { joinLabel, meetingCountdown } from '../../core/meeting';
+import { dueLabel, dueTodayOrOverdue, parseReminder } from '../../core/reminders';
+import { MugFigure } from '../components/Mug';
+import { burst } from '../components/burst';
 import { computeInsights, hourLabel } from '../../core/insights';
 import { isSameDay, startOfDay } from '../../core/store';
 import { PROVIDER_NAMES, resetLabel } from '../../core/usage';
@@ -40,7 +43,8 @@ function Collapsed({ state }: { state: AppState }) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const report = () => window.boo.reportCollapsedWidth(el.scrollWidth);
+    // The pill's own max-content width, not the window's: the window follows the pill, never the reverse.
+    const report = () => window.boo.reportCollapsedWidth(el.getBoundingClientRect().width);
     report();
     const ro = new ResizeObserver(report);
     ro.observe(el);
@@ -49,7 +53,8 @@ function Collapsed({ state }: { state: AppState }) {
 
   return (
     <div className="pill-host">
-      <div className="pill" ref={ref} onClick={() => void act.expand()} title="Open BOO (or hover)">
+      <div className={`pill mood-${state.companion.mood}`} ref={ref} onClick={() => void act.expand()} title="Open BOO (or hover)">
+        {showsTimer && !m && <i className="pill-progress" style={{ transform: `scaleX(${state.timer.elapsed / Math.max(1, state.timer.elapsed + state.timer.secondsRemaining)})` }} />}
         {(p.showCompanionCollapsed || !showsTimer) && (
           <CompanionFace lookID={state.companion.appearanceID} size={18} outfit={state.companion.outfit} mood={state.companion.mood} title={state.companion.mood.toUpperCase()} />
         )}
@@ -77,6 +82,7 @@ type View = 'cards' | 'insights' | 'keepAwake';
 
 function Expanded({ state }: { state: AppState }) {
   const [view, setView] = useState<View>('cards');
+  const gaze = useGaze(!state.preferences.reduceMotion);
   const [buddy, setBuddy] = useState(false);
   const c = state.companion;
   const toggle = (v: View) => setView((cur) => (cur === v ? 'cards' : v));
@@ -107,7 +113,7 @@ function Expanded({ state }: { state: AppState }) {
     <div className="panel-host">
       <div className={`panel ${buddy ? 'dimmed' : ''}`}>
         <header className="panel-header">
-          <CompanionFace lookID={c.appearanceID} size={28} outfit={c.outfit} mood={c.mood} title={c.mood.toUpperCase()} />
+          <span className={`header-face mood-${c.mood}`}><CompanionFace lookID={c.appearanceID} size={28} outfit={c.outfit} mood={c.mood} title={c.mood.toUpperCase()} gaze={gaze} /></span>
           <div className="panel-name">
             <b>{c.name}</b>
             <span className="mono dim">{buddyNumberLabel(c)}</span>
@@ -130,7 +136,7 @@ function Expanded({ state }: { state: AppState }) {
               <TasksCard state={state} />
               <div className="stack">
                 <FocusCard state={state} />
-                <TodayCard state={state} />
+                <RemindersCard state={state} />
               </div>
               <NotepadCard state={state} />
               <CalendarCard state={state} />
@@ -154,6 +160,29 @@ function HeaderButton({ title, active, accent, onClick, children }: { title: str
       {children}
     </button>
   );
+}
+
+/** Where the companion looks: toward the pointer, from the header's top-left corner, each axis in −1…1. */
+function useGaze(on: boolean) {
+  const [g, setG] = useState({ x: 0, y: 0 });
+  useEffect(() => {
+    if (!on) { setG({ x: 0, y: 0 }); return; }
+    let raf = 0;
+    const move = (e: MouseEvent) => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const dx = e.clientX - 30, dy = e.clientY - 22;
+        const d = Math.hypot(dx, dy) || 1;
+        const k = Math.min(1, d / 220);
+        setG({ x: (dx / d) * k, y: (dy / d) * k });
+      });
+    };
+    const leave = () => setG({ x: 0, y: 0 });
+    window.addEventListener('mousemove', move);
+    document.addEventListener('mouseleave', leave);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('mousemove', move); document.removeEventListener('mouseleave', leave); };
+  }, [on]);
+  return g;
 }
 
 // ---------------- tasks ----------------
@@ -182,7 +211,12 @@ function TasksCard({ state }: { state: AppState }) {
         <span className="mono ink2">{open} open</span>
       </div>
       <ul className="task-list" onDragOver={(e) => e.preventDefault()}>
-        {tasks.length === 0 && <li className="empty">Add as many tasks as you like</li>}
+        {tasks.length === 0 && (
+          <li className="empty">
+            <CompanionFace lookID={state.companion.appearanceID} size={30} outfit={state.companion.outfit} mood="hungry" blinks={!state.preferences.reduceMotion} />
+            <span>{state.companion.name} is hungry.<br />Feed it a task.</span>
+          </li>
+        )}
         {tasks.map((t, i) => (
           <TaskRow key={t.id} task={t} active={state.timer.activeTaskID === t.id && state.timer.state.kind !== 'idle'}
             dragging={dragID === t.id}
@@ -229,7 +263,7 @@ function TaskRow({ task, active, dragging, onDragStart, onDragEnd, onDrop }: {
       onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); onDrop(); }}>
       <button className="check" aria-label={task.isCompleted ? 'Mark not done' : 'Complete task'}
-        onClick={() => void (task.isCompleted ? act.reopenTask(task.id) : act.completeTask(task.id))}>
+        onClick={(e) => { if (!task.isCompleted) burst(e.currentTarget, '#171a1c'); void (task.isCompleted ? act.reopenTask(task.id) : act.completeTask(task.id)); }}>
         {task.isCompleted && <I.IconCheck size={10} />}
       </button>
       {editing ? (
@@ -266,7 +300,7 @@ function FocusCard({ state }: { state: AppState }) {
         <b>Pomodoro</b>
         <span className="mono">{status}</span>
       </div>
-      <div className="focus-clock mono">{formatClock(state.timer.secondsRemaining)}</div>
+      <FocusRing state={state} />
       {activeTask && k !== 'idle' && <div className="focus-task" title={activeTask.title}>{activeTask.title}</div>}
       <div className="focus-controls">
         <button className="pill-btn primary" onClick={() => void (running ? act.pauseFocus() : k === 'pausedManual' ? act.resumeFocus() : act.startFocus(null))}>
@@ -279,27 +313,79 @@ function FocusCard({ state }: { state: AppState }) {
   );
 }
 
-/** Replaces the Mac's Apple Reminders card (Reminders has no Windows API): today at a glance. */
-function TodayCard({ state }: { state: AppState }) {
-  const now = Date.now();
-  const done = state.tasks.filter((t) => t.completedAt && isSameDay(t.completedAt, now)).length;
-  const focusSec = state.sessions.filter((s) => s.sessionType === 'focus' && isSameDay(s.startedAt, now)).reduce((a, s) => a + s.actualFocusSeconds, 0);
-  const sessions = state.sessions.filter((s) => s.sessionType === 'focus' && s.status === 'completed' && isSameDay(s.startedAt, now)).length;
-  const mood = state.companion.mood;
-  const line = mood === 'hungry' ? `${state.companion.name} is hungry. Finish a task to feed it.`
-    : mood === 'focusing' ? 'Focusing. Keep going.'
-      : mood === 'meeting' ? 'On a call.'
-        : done > 0 ? `${state.companion.name} is fed for today.` : 'All quiet.';
+/**
+ * The Mac's Reminders card. On Windows it shows Microsoft To Do (the reminders app built into Windows) when an
+ * account is connected, and BOO's own reminders otherwise. A time can be typed with the title: "in 20m", "at 5pm".
+ */
+function RemindersCard({ state }: { state: AppState }) {
+  const now = useNow(30_000);
+  const [draft, setDraft] = useState('');
+  const [lingering, setLingering] = useState<Set<string>>(new Set());
+  const ms = state.microsoft;
+  const rows = (state.preferences.remindersTodayOnly ? state.reminders.filter((r) => dueTodayOrOverdue(r, now)) : state.reminders)
+    .filter((r) => !r.isCompleted || lingering.has(r.id));
+  const open = rows.filter((r) => !r.isCompleted).length;
+  const hint = draft.trim() ? parseReminder(draft, now).dueAt : null;
+
+  function toggle(id: string, done: boolean, e: React.MouseEvent) {
+    if (done) {
+      burst(e.currentTarget as HTMLElement, '#171a1c');
+      // Just-checked reminders stay a moment, struck through, before they leave (as on the Mac).
+      setLingering((l) => new Set(l).add(id));
+      setTimeout(() => setLingering((l) => { const n = new Set(l); n.delete(id); return n; }), 3000);
+    }
+    void act.completeReminder(id, done);
+  }
+  function add() {
+    if (!draft.trim()) return;
+    void act.addReminder(draft);
+    setDraft('');
+  }
+
   return (
-    <section className="card today">
-      <div className="card-head"><b>Today</b><span className="mono ink2">{new Date().toLocaleDateString([], { weekday: 'short' })}</span></div>
-      <div className="today-stats">
-        <div><b>{done}</b><span>done</span></div>
-        <div><b>{formatDuration(focusSec)}</b><span>focused</span></div>
-        <div><b>{sessions}</b><span>sessions</span></div>
+    <section className="card reminders">
+      <div className="card-head">
+        <b>Reminders</b>
+        {ms.connected && <span className="src-tag" title={`Microsoft To Do · ${ms.account ?? ''}`}>To Do</span>}
+        <span className="mono ink2">{open}</span>
       </div>
-      <div className="today-line">{line}</div>
+      <ul className="rem-list">
+        {rows.length === 0 && <li className="empty small">All clear</li>}
+        {rows.map((r) => (
+          <li key={r.id} className={`rem ${r.isCompleted ? 'done' : ''} ${r.dueAt != null && r.dueAt < now && !r.isCompleted ? 'late' : ''}`}>
+            <button className="check" aria-label={r.isCompleted ? 'Mark not done' : 'Complete reminder'} onClick={(e) => toggle(r.id, !r.isCompleted, e)}>
+              {r.isCompleted && <I.IconCheck size={10} />}
+            </button>
+            <span className="rem-text">
+              <span className="rem-title" title={r.title}>{r.title}</span>
+              {r.dueAt != null && <span className="rem-due">{dueLabel(r.dueAt, now)}</span>}
+            </span>
+            {r.source === 'local' && <button className="mini rem-del" title="Delete reminder" onClick={() => void act.deleteReminder(r.id)}><I.IconTrash size={11} /></button>}
+          </li>
+        ))}
+      </ul>
+      <div className="rem-add">
+        <input className="task-input small" placeholder="New Reminder" value={draft} maxLength={200}
+          onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+        {hint && <span className="rem-hint mono">{dueLabel(hint, now)}</span>}
+      </div>
     </section>
+  );
+}
+
+/** The clock inside a ring that drains as the session runs. */
+function FocusRing({ state }: { state: AppState }) {
+  const total = state.timer.secondsRemaining + state.timer.elapsed;
+  const p = state.timer.state.kind === 'idle' || total === 0 ? 0 : state.timer.elapsed / total;
+  const R = 42, C = 2 * Math.PI * R;
+  return (
+    <div className="focus-clock">
+      <svg className="ring" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r={R} className="ring-track" />
+        <circle cx="50" cy="50" r={R} className="ring-fill" strokeDasharray={C} strokeDashoffset={C * p} />
+      </svg>
+      <span className="mono clock-digits">{formatClock(state.timer.secondsRemaining)}</span>
+    </div>
   );
 }
 
@@ -502,7 +588,7 @@ function KeepAwakeCard({ state }: { state: AppState }) {
     <div className="card keep-awake">
       <div className="card-head"><b>Keep Awake</b><span className="mono">{k.isActive ? 'ON' : 'OFF'}</span></div>
       <div className="ka-body">
-        <I.IconCup size={44} filled={k.isActive} />
+        <MugFigure hours={k.selectedHours} onPick={(h) => void act.setKeepAwakeHours(h)} />
         <div className="ka-main">
           <div className="ka-status">{k.statusText}{k.isActive ? ` · ${leftLabel}` : ''}</div>
           <label className="ka-slider">
@@ -524,7 +610,13 @@ function KeepAwakeCard({ state }: { state: AppState }) {
               Only during focus sessions
             </label>
           </div>
-          <div className="tiny ink2">Closing the lid still follows your Windows power plan (Control Panel → Power Options → “Choose what closing the lid does”).</div>
+          {k.hasLid ? (
+            <label className="check-label">
+              <input type="checkbox" checked={state.preferences.attemptLidClosedAwake} onChange={(e) => void act.setPreference('attemptLidClosedAwake', e.target.checked)} />
+              Stay awake with the lid closed {k.lidHeld && <b className="tiny">· holding</b>}
+            </label>
+          ) : null}
+          <div className="tiny ink2">Point at the mug to fill it, click to set the time.</div>
         </div>
       </div>
     </div>

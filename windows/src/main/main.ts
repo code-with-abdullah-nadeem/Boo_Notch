@@ -4,17 +4,19 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
-  ActionName, Actions, AppState, CompanionMood, DailyNote, MeetingUIState, Preferences, SoundName, TaskItem,
+  ActionName, Actions, AppState, CalendarEvent, CompanionMood, DailyNote, MeetingUIState, Preferences, ReminderItem, SoundName, TaskItem,
 } from '../shared/types';
 import { DataStore, SecretStore } from './persistence';
 import { CalendarService } from './calendar';
 import { UsageService } from './usage';
 import { KeepAwake } from './keepAwake';
 import { NotchWindow } from './notchWindow';
+import { BUILT_IN_CLIENT_ID, MicrosoftService } from './microsoft';
+import * as Rm from '../core/reminders';
 import { FocusEngine } from '../core/focus';
 import * as T from '../core/tasks';
 import { dayKey, isSameDay, newCompanion, uuid } from '../core/store';
-import { collapsedPriorityMeeting, computeMeetingState, joinLabel } from '../core/meeting';
+import { collapsedPriorityMeeting, computeMeetingState, deduplicate, joinLabel } from '../core/meeting';
 import { deriveMood, holidayOutfit, recordMeetingSurvived } from '../core/companion';
 import { isValidHTTPURL } from '../core/tasks';
 
@@ -41,6 +43,7 @@ class BooApp {
   private calendar!: CalendarService;
   private usage!: UsageService;
   private keepAwake!: KeepAwake;
+  private microsoft!: MicrosoftService;
   private meeting: MeetingUIState = { kind: 'none' };
   private joinedKey: string | null = null;
   private notifiedMeetings = new Set<string>();
@@ -63,7 +66,14 @@ class BooApp {
       this.broadcast();
     });
     this.usage = new UsageService(this.prefs, () => this.broadcast());
-    this.keepAwake = new KeepAwake(this.prefs, () => this.broadcast());
+    this.keepAwake = new KeepAwake(this.prefs, (v) => { this.data.preferences.lidRestore = v; this.store.flush(); }, () => this.broadcast());
+    void this.keepAwake.init();
+    this.microsoft = new MicrosoftService(
+      this.secrets,
+      () => this.prefs().microsoftClientID.trim() || BUILT_IN_CLIENT_ID,
+      () => this.prefs().enabledReminderListIDs,
+      () => { this.tickMeeting(); this.broadcast(); },
+    );
     this.engine = new FocusEngine({
       now: () => Date.now(),
       prefs: this.prefs,
@@ -97,27 +107,64 @@ class BooApp {
 
     setInterval(() => { if (this.engine.tick()) this.broadcast(); }, 500);
     setInterval(() => this.tickMeeting(), 10_000);
-    setInterval(() => void this.calendar.refresh(), 5 * 60_000);
+    setInterval(() => { void this.calendar.refresh(); void this.microsoft.refresh(); }, 5 * 60_000);
+    setInterval(() => this.tickReminders(), 10_000);
     // A new day means a fresh note and a hungry companion: re-broadcast once a minute.
     setInterval(() => this.broadcast(), 60_000);
     // Development only: register a feed from the environment (exercises download, parse and DPAPI storage).
     if (!app.isPackaged && process.env.BOO_DEV_ICS && !this.calendar.feedURL('other')) void this.calendar.setFeed('other', process.env.BOO_DEV_ICS);
     else void this.calendar.refresh();
     this.usage.start();
+    void this.microsoft.refresh();
     this.tickMeeting();
 
     app.on('second-instance', () => this.notch.expand(true));
-    app.on('before-quit', () => {
-      this.quitting = true;
-      this.engine.persist();
-      this.store.flush();
-      this.keepAwake.stop();
-      globalShortcut.unregisterAll();
+    app.on('before-quit', (e) => {
+      if (!this.quitting) {
+        this.quitting = true;
+        this.engine.persist();
+        this.store.flush();
+        globalShortcut.unregisterAll();
+        // The lid setting must be put back before the process ends.
+        if (this.keepAwake.lidHeld) {
+          e.preventDefault();
+          void this.keepAwake.shutdown().finally(() => { this.store.flush(); app.quit(); });
+          return;
+        }
+        void this.keepAwake.shutdown();
+      }
     });
     app.on('window-all-closed', () => { /* stays in the tray */ });
   }
 
   // ---------- state ----------
+
+  /** iCal feeds plus the Outlook calendar of a connected Microsoft account, as one deduplicated list. */
+  private events(): CalendarEvent[] {
+    const ms = this.prefs().showMicrosoftCalendar ? this.microsoft.events : [];
+    return ms.length ? deduplicate([...this.calendar.events, ...ms]) : this.calendar.events;
+  }
+
+  /** The Reminders card: Microsoft To Do when connected, BOO's own reminders otherwise. */
+  private reminders(): ReminderItem[] {
+    return this.microsoft.connected ? this.microsoft.items : this.data.reminders;
+  }
+
+  private setReminders(r: ReminderItem[]) {
+    this.data.reminders = Rm.prune(r, Date.now());
+    this.store.save();
+    this.broadcast();
+  }
+
+  /** Announces local reminders whose time has come, once each. */
+  private tickReminders() {
+    const due = Rm.dueNow(this.data.reminders, Date.now());
+    if (!due.length) return;
+    for (const r of due) this.notify('Reminder', r.title, () => this.notch.expand(true));
+    const ids = new Set(due.map((r) => r.id));
+    this.setReminders(this.data.reminders.map((r) => (ids.has(r.id) ? { ...r, notified: true } : r)));
+    this.playSound(this.prefs().timerDoneSound);
+  }
 
   private setTasks(tasks: TaskItem[]) {
     this.data.tasks = tasks;
@@ -147,7 +194,9 @@ class BooApp {
       companion,
       noteToday: this.todayNote(),
       meetingsSurvived: this.data.meetings.filter((m) => m.countedTowardSurvived).length,
-      events: this.calendar.events,
+      events: this.events(),
+      reminders: this.reminders(),
+      microsoft: this.microsoft.view(),
       calendarFeeds: this.calendar.feeds(),
       calendarSyncing: this.calendar.syncing,
       calendarLastSync: this.calendar.lastSync,
@@ -192,7 +241,7 @@ class BooApp {
 
   private tickMeeting() {
     const now = Date.now();
-    const { state, joinedEnded } = computeMeetingState(this.calendar.events, now, this.prefs().meetingLeadMinutes, this.joinedKey);
+    const { state, joinedEnded } = computeMeetingState(this.events(), now, this.prefs().meetingLeadMinutes, this.joinedKey);
     if (joinedEnded) { this.endMeeting(); return; }
     const before = JSON.stringify(this.meeting);
     this.meeting = state;
@@ -209,14 +258,14 @@ class BooApp {
   }
 
   private joinMeeting(key: string) {
-    const e = this.calendar.events.find((x) => x.dedupeKey === key);
+    const e = this.events().find((x) => x.dedupeKey === key);
     if (!e) return;
     if (e.meetingURL && isValidHTTPURL(e.meetingURL)) void shell.openExternal(e.meetingURL);
     this.markInMeeting(key);
   }
 
   private markInMeeting(key: string) {
-    const e = this.calendar.events.find((x) => x.dedupeKey === key);
+    const e = this.events().find((x) => x.dedupeKey === key);
     if (!e) return;
     this.joinedKey = key;
     this.engine.handleMeetingPause();
@@ -402,9 +451,24 @@ class BooApp {
       },
       setCompanionLook: (id) => { this.data.companion!.appearanceID = id; this.store.save(); this.broadcast(); },
       setOutfit: (o) => { this.data.companion!.outfit = o; this.store.save(); this.broadcast(); },
+      addReminder: (title, dueAt) => {
+        if (this.microsoft.connected) void this.microsoft.add(title);
+        else this.setReminders(Rm.addLocal(this.data.reminders, title, now(), dueAt ?? null));
+      },
+      completeReminder: (id, done) => {
+        const ms = this.microsoft.connected ? this.microsoft.items.find((r) => r.id === id) : null;
+        if (ms) void this.microsoft.complete(ms, !!done);
+        else this.setReminders(Rm.setDone(this.data.reminders, id, !!done, now()));
+        if (done) this.playSound(this.prefs().taskDoneSound);
+      },
+      deleteReminder: (id) => this.setReminders(this.data.reminders.filter((r) => r.id !== id)),
+      microsoftSignIn: () => void this.microsoft.signIn(),
+      microsoftCancelSignIn: () => this.microsoft.cancelSignIn(),
+      microsoftSignOut: () => void this.microsoft.signOut(),
+      refreshMicrosoft: () => void this.microsoft.refresh(),
       setCalendarFeed: (slot, url) => this.calendar.setFeed(slot, url),
       removeCalendarFeed: (slot) => void this.calendar.removeFeed(slot),
-      refreshCalendar: () => void this.calendar.refresh(),
+      refreshCalendar: () => { void this.calendar.refresh(); void this.microsoft.refresh(); },
       joinMeeting: (key) => this.joinMeeting(key),
       markInMeeting: (key) => this.markInMeeting(key),
       endMeeting: () => this.endMeeting(),
@@ -417,7 +481,7 @@ class BooApp {
       refreshUsage: () => void this.usage.refreshAll(),
       signInProvider: (id) => this.usage.signIn(id),
       setPreference: (key, value) => this.setPref(key, value),
-      expand: () => this.notch.expand(true),
+      expand: (focus) => this.notch.expand(focus !== false),
       collapse: () => this.notch.collapse(),
       openSettings: (section) => this.openSettings(section),
       setPanelPinned: (p) => this.notch.setPinned(!!p),
@@ -458,6 +522,7 @@ class BooApp {
         if (r.response !== 0) return false;
         this.engine.reset();
         this.calendar.clear();
+        await this.microsoft.signOut();
         this.secrets.clear();
         this.store.reset();
         this.data.companion = newCompanion(now());
@@ -488,6 +553,9 @@ class BooApp {
       case 'keepScreenOn': this.keepAwake.refresh(); break;
       case 'holidayOutfits': this.applyHolidayOutfit(); break;
       case 'meetingLeadMinutes': this.tickMeeting(); break;
+      case 'followActiveDisplay': this.notch.layout(); break;
+      case 'enabledReminderListIDs': case 'microsoftClientID': void this.microsoft.refresh(); break;
+      case 'showMicrosoftCalendar': this.tickMeeting(); break;
       case 'showClaudeMeter': case 'showCodexMeter': case 'showCursorMeter': void this.usage.refreshAll(); break;
     }
     if (this.quitting) return;

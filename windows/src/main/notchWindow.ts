@@ -76,8 +76,11 @@ export class NotchWindow {
     this.win.setContentProtection(this.prefs().hideFromScreenCapture);
   }
 
+  private displayID = 0;
+
+  /** The primary display, or with "Follow the active display" the one the pointer is on (the Mac's followActiveDisplay). */
   private display() {
-    return screen.getPrimaryDisplay();
+    return this.prefs().followActiveDisplay ? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()) : screen.getPrimaryDisplay();
   }
 
   private bounds(): Rectangle {
@@ -89,6 +92,7 @@ export class NotchWindow {
 
   layout() {
     if (this.win.isDestroyed()) return;
+    this.displayID = this.display().id;
     this.win.setBounds(this.bounds());
   }
 
@@ -144,6 +148,8 @@ export class NotchWindow {
     if (this.win.isDestroyed() || !this.win.isVisible()) return;
     const now = Date.now();
     if (!this.expanded) {
+      // The pill moves to whichever display the pointer goes to, but never while it is open.
+      if (this.prefs().followActiveDisplay && this.display().id !== this.displayID) this.layout();
       if (!this.prefs().openOnHover) { this.hoverSince = null; return; }
       if (this.cursorInside(0)) {
         this.hoverSince ??= now;

@@ -30,6 +30,13 @@ export const DEFAULT_PREFERENCES: Preferences = {
   showTrayIcon: true,
   showCompletedTasks: true,
   meetingNotifications: true,
+  followActiveDisplay: false,
+  attemptLidClosedAwake: false,
+  remindersTodayOnly: false,
+  enabledReminderListIDs: [],
+  showMicrosoftCalendar: true,
+  microsoftClientID: '',
+  lidRestore: null,
   // Ctrl+Alt+B mirrors the Mac's ⌃⌥B.
   hotkey: 'Control+Alt+B',
   lastSeenVersion: null,
@@ -63,6 +70,7 @@ export function emptyData(): PersistedData {
     notes: [],
     meetings: [],
     cachedEvents: [],
+    reminders: [],
     preferences: { ...DEFAULT_PREFERENCES },
   };
 }
@@ -81,6 +89,7 @@ export function normalizeData(raw: unknown): PersistedData {
     notes: arr(r.notes),
     meetings: arr(r.meetings),
     cachedEvents: arr(r.cachedEvents),
+    reminders: arr(r.reminders),
     preferences: { ...DEFAULT_PREFERENCES, ...(r.preferences ?? {}) },
   };
 }
