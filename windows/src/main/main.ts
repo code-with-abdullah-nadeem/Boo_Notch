@@ -432,6 +432,8 @@ class BooApp {
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, devTools: DEV },
     });
     this.settings.setMenu(null);
+    // Development only: keeps Settings above a recording backdrop (BOO_DEMO=1).
+    if (!app.isPackaged && process.env.BOO_DEMO) { this.settings.setAlwaysOnTop(true, 'floating'); this.settings.setSize(800, 540); this.settings.center(); }
     this.settings.loadFile(path.join(__dirname, 'renderer', 'settings.html'), { hash: section ?? '' });
     this.settings.once('ready-to-show', () => this.settings?.show());
     this.settings.on('closed', () => { this.settings = null; });

@@ -555,7 +555,7 @@ function UsageStrip({ state }: { state: AppState }) {
           )) : s.provider === 'cursor' ? (
             <button className="link-btn small" onClick={() => void act.openURL('https://cursor.com/dashboard?tab=usage')}>Open dashboard</button>
           ) : (
-            <span className="dim small">{s.freshness === 'setupRequired' ? 'Sign in' : 'No data yet'}</span>
+            <span className="dim small">{s.freshness === 'setupRequired' ? 'Connect in Settings' : s.freshness === 'stale' ? 'Updates when Claude Code runs' : 'No data yet'}</span>
           )}
         </div>
       ))}

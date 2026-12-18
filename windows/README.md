@@ -4,7 +4,9 @@ The Windows version of Boo Notch. Windows PCs have no notch, so BOO lives in a s
 
 It is a port of the macOS app in [`../BOO`](../BOO), built with Electron, TypeScript and React. The behaviour, data model and look follow the Swift code. Each port says which Swift file it comes from. The Settings window is built with [Astryx](https://www.npmjs.com/package/@astryxdesign/core), and the Keep Awake mug is a [Hairline](https://www.npmjs.com/package/@lucasmarkes/hairline) figure.
 
-▶ [Watch the 45-second demo](demo/BOO-Windows-demo.mp4)
+▶ [Every feature, recorded live (2½ min)](demo/BOO-Windows-all-features.mp4) · [45-second overview](demo/BOO-Windows-demo.mp4)
+
+One clip per feature is in [`demo/clips`](demo/clips): the pill, tasks, Pomodoro, reminders, notepad, calendar and meetings, usage meters, Insights, Keep Awake, music, Buddy Pass, hiding BOO, and each Settings section.
 
 ## Requirements
 

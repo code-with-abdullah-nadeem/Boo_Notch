@@ -48,6 +48,8 @@ export class MusicService {
     const file = this.helperPath();
     if (!fs.existsSync(file)) return;
     this.stopped = false;
+    // BOO_MUSIC_ONLY (development only) pins the helper to one player.
+    if (app.isPackaged) delete process.env.BOO_MUSIC_ONLY;
     const env = { ...process.env, BOO_MUSIC_SOURCES: this.prefs().musicAllPlayers ? 'all' : 'music', BOO_FOCUS_LAF_TOKEN: process.env.BOO_FOCUS_LAF_TOKEN ?? '', BOO_FOCUS_LAF_ATTESTATION: process.env.BOO_FOCUS_LAF_ATTESTATION ?? '' };
     const child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, env });
     this.child = child;

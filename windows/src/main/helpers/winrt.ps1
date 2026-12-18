@@ -50,7 +50,12 @@ function SourceName([string]$aumid) {
 }
 
 $script:allSources = ([Environment]::GetEnvironmentVariable('BOO_MUSIC_SOURCES') -eq 'all')
-function Allowed($s) { $script:allSources -or ($s.SourceAppUserModelId -match 'Spotify|AppleMusic|AppleInc|ZuneMusic') }
+# Development only: "match:<pattern>" pins BOO to one player, so tests and demos never touch anything else playing.
+$script:only = [Environment]::GetEnvironmentVariable('BOO_MUSIC_ONLY')
+function Allowed($s) {
+  if ($script:only) { return $s.SourceAppUserModelId -match $script:only }
+  $script:allSources -or ($s.SourceAppUserModelId -match 'Spotify|AppleMusic|AppleInc|ZuneMusic')
+}
 
 # The session BOO shows is the one its buttons control: a playing one first, else the most recent allowed one.
 function PickSession() {
